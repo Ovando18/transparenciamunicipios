@@ -1,0 +1,329 @@
+"""Scraper configurável por perfil de portal.
+
+Cada perfil (em config_portais.json -> "perfis") define:
+  - rotas candidatas por tipo de documento (JSON/AJAX ou páginas HTML/ASP.NET);
+  - dicas de preenchimento de formulário WebForms (ano, datas, botão Consultar);
+  - sinônimos de colunas para mapear tabelas/JSON em campos padronizados;
+  - termos para descoberta automática de links a partir da página inicial.
+
+As subclasses (FiorilliScpiScraper, GenericScraper) só ajustam detalhes; a
+lógica de coleta fica aqui para que um portal novo possa ser atendido apenas
+editando o JSON, sem recompilar o .exe.
+"""
+from __future__ import annotations
+
+import re
+from urllib.parse import urljoin, urlsplit
+
+from bs4 import BeautifulSoup
+
+from municipalities_data import normalizar
+from .base import (
+    PARSER, RE_CNPJ, RE_POSTBACK, Documento, Http, LogFn, Tabela,
+    campos_formulario, carregar_json, eh_webforms, extrair_tabelas,
+    limpar_url, listas_de_dicts, mapear_colunas, melhor_tabela, raiz_portal, texto,
+)
+
+TIPOS = ("contratos", "ordens_servico", "empenhos")
+TIPO_DOC = {"contratos": "contrato", "ordens_servico": "ordem_servico", "empenhos": "empenho"}
+ROTULO = {"contratos": "Contratos", "ordens_servico": "Ordens de Serviço", "empenhos": "Empenhos"}
+
+
+class PortalScraper:
+    nome_perfil = "generico"
+
+    def __init__(self, url_base: str, perfil: dict, cfg: dict, http: Http, log: LogFn, opcoes_municipio: dict | None = None):
+        self.url_base = limpar_url(url_base)
+        self.raiz = raiz_portal(url_base)
+        self.perfil = perfil
+        self.cfg = cfg
+        self.http = http
+        self.log = log
+        self.op = opcoes_municipio or {}
+        self.sinonimos = cfg.get("sinonimos_colunas", {})
+        self.max_paginas = int(cfg.get("coleta", {}).get("max_paginas_por_listagem", 30))
+        self._home_html: str | None = None
+
+    # ------------------------------------------------------------------ API
+    def coletar(self, tipo: str, ano: int) -> tuple[list[Documento], str]:
+        """Retorna (documentos, url_da_listagem_utilizada)."""
+        rotas = list(self.op.get("rotas", {}).get(tipo, [])) + list(self.perfil.get("rotas", {}).get(tipo, []))
+        for rota in rotas:
+            try:
+                docs, url = self._executar_rota(rota, tipo, ano)
+            except Exception as e:  # noqa: BLE001 - rota candidata pode simplesmente não existir
+                if e.__class__.__name__ == "Cancelado":
+                    raise
+                self.log(f"    · rota {rota.get('caminho', '')[:60]} falhou: {e.__class__.__name__}")
+                continue
+            if docs:
+                return docs, url
+        if self.perfil.get("descoberta_automatica", True):
+            return self._descobrir_e_coletar(tipo, ano)
+        return [], ""
+
+    # --------------------------------------------------------------- rotas
+    def _formatar(self, s: str, ano: int) -> str:
+        valores = {
+            "ano": ano, "empresa": self.op.get("empresa", self.perfil.get("empresa_padrao", "1")),
+            "data_ini": f"01/01/{ano}", "data_fim": f"31/12/{ano}",
+            "data_ini_iso": f"{ano}-01-01", "data_fim_iso": f"{ano}-12-31",
+        }
+        try:
+            return s.format(**valores)
+        except (KeyError, IndexError, ValueError):
+            return s
+
+    def _url_rota(self, rota: dict, ano: int) -> str:
+        cam = self._formatar(rota.get("caminho", ""), ano)
+        return cam if cam.startswith("http") else urljoin(self.raiz, cam)
+
+    def _executar_rota(self, rota: dict, tipo: str, ano: int) -> tuple[list[Documento], str]:
+        url = self._url_rota(rota, ano)
+        if rota.get("formato", "html") == "json":
+            r = self.http.get(url)
+            if r.status_code >= 400:
+                return [], url
+            return self._docs_de_json(r.text, tipo, url, ano), url
+        return self._coletar_html(url, tipo, ano), url
+
+    # ------------------------------------------------------------- JSON
+    def _docs_de_json(self, conteudo: str, tipo: str, url: str, ano: int) -> list[Documento]:
+        dados = carregar_json(conteudo)
+        if dados is None:
+            return []
+        sin = self.sinonimos.get(tipo, {})
+        melhor, melhor_mapa = None, {}
+        for lista in listas_de_dicts(dados):
+            chaves = list(lista[0].keys())
+            mapa = mapear_colunas(chaves, sin)
+            if len(mapa) > len(melhor_mapa):
+                melhor, melhor_mapa = lista, mapa
+        if not melhor or len(melhor_mapa) < 2:
+            return []
+        chaves = list(melhor[0].keys())
+        docs = []
+        for item in melhor:
+            vals = ["" if item.get(k) is None else str(item.get(k)) for k in chaves]
+            link = ""
+            for k, v in item.items():
+                if isinstance(v, str) and v.startswith(("http://", "https://", "/")) and re.search(r"link|url|arquivo|documento|pdf", k, re.I):
+                    link = urljoin(self.raiz, v)
+                    break
+            docs.append(self._doc_de_linha(tipo, chaves, vals, [link] * len(vals), url, ano))
+        return docs
+
+    # ------------------------------------------------------------- HTML
+    def _coletar_html(self, url: str, tipo: str, ano: int) -> list[Documento]:
+        r = self.http.get(url)
+        if r.status_code >= 400:
+            return []
+        html, url_atual = r.text, r.url
+        sin = self.sinonimos.get(tipo, {})
+        tab = melhor_tabela(extrair_tabelas(html, url_atual), sin)
+
+        if eh_webforms(html):
+            html2, url2 = self._submeter_filtro(html, url_atual, ano)
+            if html2:
+                tab2 = melhor_tabela(extrair_tabelas(html2, url2), sin)
+                if tab2 is not None:
+                    html, url_atual, tab = html2, url2, tab2
+        if tab is None:
+            return []
+
+        docs = self._docs_de_tabela(tab, tipo, url_atual, ano)
+        # paginação GridView (__doPostBack(..., 'Page$N'))
+        paginas_vistas = {1}
+        while eh_webforms(html) and len(paginas_vistas) < self.max_paginas:
+            prox = self._proxima_pagina(html, paginas_vistas)
+            if not prox:
+                break
+            alvo, arg, n = prox
+            paginas_vistas.add(n)
+            html_p = self._postback(html, url_atual, alvo, arg)
+            if not html_p:
+                break
+            tab_p = melhor_tabela(extrair_tabelas(html_p, url_atual), sin)
+            if tab_p is None:
+                break
+            html = html_p
+            docs.extend(self._docs_de_tabela(tab_p, tipo, url_atual, ano))
+        if len(paginas_vistas) > 1:
+            self.log(f"    · {len(paginas_vistas)} páginas lidas em {ROTULO[tipo]}")
+        return docs
+
+    def _submeter_filtro(self, html: str, url: str, ano: int) -> tuple[str, str]:
+        dicas = self.perfil.get("formulario", {})
+        action, dados, soup = campos_formulario(html)
+        if not soup.find("form"):
+            return "", url
+
+        def casa(nome: str, padroes: list[str]) -> bool:
+            n = normalizar(nome)
+            return any(normalizar(p) in n for p in padroes)
+
+        alterou = False
+        for nome in list(dados):
+            if casa(nome, dicas.get("campos_ano", [])):
+                sel = soup.find("select", attrs={"name": nome})
+                if sel is None or sel.find("option", attrs={"value": str(ano)}) or sel.find("option", string=str(ano)):
+                    dados[nome] = str(ano)
+                    alterou = True
+            elif casa(nome, dicas.get("campos_data_inicial", [])):
+                dados[nome] = f"01/01/{ano}"
+                alterou = True
+            elif casa(nome, dicas.get("campos_data_final", [])):
+                dados[nome] = f"31/12/{ano}"
+                alterou = True
+
+        botao = None
+        for b in soup.find_all(["input", "button"]):
+            tipo_b = (b.get("type") or "").lower()
+            if b.name == "input" and tipo_b not in ("submit", "button", "image"):
+                continue
+            rot = b.get("value") or texto(b) or b.get("id", "")
+            if any(normalizar(p) in normalizar(rot) for p in dicas.get("botoes_consulta", [])):
+                botao = b
+                break
+        if botao is None and not alterou:
+            return "", url
+        if botao is not None and botao.get("name"):
+            if (botao.get("type") or "").lower() == "image":
+                dados[botao["name"] + ".x"] = "10"
+                dados[botao["name"] + ".y"] = "10"
+            else:
+                dados[botao["name"]] = botao.get("value", "")
+        elif botao is not None:
+            m = RE_POSTBACK.search(botao.get("onclick", "") or botao.get("href", ""))
+            if m:
+                dados["__EVENTTARGET"], dados["__EVENTARGUMENT"] = m.group(1), m.group(2)
+        destino = urljoin(url, action) if action else url
+        r = self.http.post(destino, data=dados, headers={"Referer": url})
+        return (r.text, r.url) if r.status_code < 400 else ("", url)
+
+    def _proxima_pagina(self, html: str, vistas: set[int]):
+        cands = []
+        for m in RE_POSTBACK.finditer(html):
+            alvo, arg = m.group(1), m.group(2)
+            mp = re.fullmatch(r"Page\$(\d+)", arg)
+            if mp and int(mp.group(1)) not in vistas:
+                cands.append((int(mp.group(1)), alvo, arg))
+            elif arg == "Page$Next":
+                cands.append((max(vistas) + 1, alvo, arg))
+        if not cands:
+            return None
+        n, alvo, arg = min(cands)
+        return alvo, arg, n
+
+    def _postback(self, html: str, url: str, alvo: str, arg: str) -> str:
+        action, dados, _ = campos_formulario(html)
+        dados["__EVENTTARGET"] = alvo
+        dados["__EVENTARGUMENT"] = arg
+        r = self.http.post(urljoin(url, action) if action else url, data=dados, headers={"Referer": url})
+        return r.text if r.status_code < 400 else ""
+
+    # ----------------------------------------------------- tabela -> docs
+    def _docs_de_tabela(self, tab: Tabela, tipo: str, url: str, ano: int) -> list[Documento]:
+        docs = []
+        for vals, links in zip(tab.linhas, tab.links):
+            docs.append(self._doc_de_linha(tipo, tab.cabecalho, vals, links, url, ano))
+        return docs
+
+    def _doc_de_linha(self, tipo: str, cab: list[str], vals: list[str], links: list[str], url: str, ano: int) -> Documento:
+        mapa = mapear_colunas(cab, self.sinonimos.get(tipo, {}))
+
+        def v(campo):
+            i = mapa.get(campo)
+            return vals[i].strip() if i is not None and i < len(vals) else ""
+
+        doc = Documento(tipo=TIPO_DOC[tipo], origem=url)
+        doc.numero = v("numero")
+        doc.ano = v("ano") or str(ano)
+        doc.data = v("data")
+        doc.fornecedor = v("fornecedor")
+        doc.cnpj = v("cnpj")
+        doc.objeto = v("objeto")
+        doc.valor = v("valor")
+        doc.vigencia = v("vigencia")
+        doc.contrato_ref = v("contrato_ref")
+        doc.extras["historico"] = v("historico")
+        doc.extras["linha"] = " | ".join(f"{c}: {x}" for c, x in zip(cab, vals) if x)
+        if not doc.cnpj:
+            m = RE_CNPJ.search(doc.fornecedor) or RE_CNPJ.search(" ".join(vals))
+            doc.cnpj = m.group(0) if m else ""
+        if not doc.objeto and doc.extras["historico"]:
+            doc.objeto = doc.extras["historico"]
+        # link: prioriza o da coluna "número", depois qualquer link da linha
+        i_num = mapa.get("numero")
+        if i_num is not None and i_num < len(links) and links[i_num]:
+            doc.link = links[i_num]
+        else:
+            doc.link = next((lk for lk in links if lk), "")
+        return doc
+
+    # -------------------------------------------------- descoberta
+    def pagina_inicial(self) -> str:
+        if self._home_html is None:
+            try:
+                r = self.http.get(self.url_base)
+                self._home_html = r.text if r.status_code < 400 else ""
+            except Exception as e:  # noqa: BLE001
+                if e.__class__.__name__ == "Cancelado":
+                    raise
+                self._home_html = ""
+        return self._home_html
+
+    def links_candidatos(self, tipo: str) -> list[str]:
+        termos = [normalizar(t) for t in self.cfg.get("descoberta_links", {}).get(tipo, [])]
+        html = self.pagina_inicial()
+        if not html:
+            return []
+        soup = BeautifulSoup(html, PARSER)
+        achados: list[tuple[int, str]] = []
+        host = urlsplit(self.url_base).netloc
+        for a in soup.find_all("a", href=True):
+            h = a["href"].strip()
+            if h.lower().startswith(("javascript:", "mailto:", "#")):
+                continue
+            alvo = urljoin(self.url_base, h)
+            if urlsplit(alvo).netloc != host:
+                continue
+            rotulo = normalizar(texto(a) + " " + (a.get("title") or "") + " " + h)
+            pts = sum(1 for t in termos if t in rotulo)
+            if pts:
+                achados.append((pts, limpar_url(alvo)))
+        vistos, saida = set(), []
+        for _, u in sorted(achados, key=lambda x: -x[0]):
+            if u not in vistos:
+                vistos.add(u)
+                saida.append(u)
+        return saida[: int(self.cfg.get("coleta", {}).get("max_links_descoberta", 4))]
+
+    def _descobrir_e_coletar(self, tipo: str, ano: int) -> tuple[list[Documento], str]:
+        for url in self.links_candidatos(tipo):
+            try:
+                docs = self._coletar_html(url, tipo, ano)
+            except Exception as e:  # noqa: BLE001
+                if e.__class__.__name__ == "Cancelado":
+                    raise
+                continue
+            if docs:
+                self.log(f"    · {ROTULO[tipo]} localizados por descoberta automática: {url}")
+                return docs, url
+        return [], ""
+
+
+class FiorilliScpiScraper(PortalScraper):
+    """Portais 'SCPI Transparência' (Fiorilli) — padrão da maioria dos municípios da lista."""
+    nome_perfil = "fiorilli_scpi"
+
+
+class GenericScraper(PortalScraper):
+    """Qualquer portal: usa rotas do perfil 'generico' + descoberta de links."""
+    nome_perfil = "generico"
+
+
+REGISTRO: dict[str, type[PortalScraper]] = {
+    "fiorilli_scpi": FiorilliScpiScraper,
+    "generico": GenericScraper,
+}

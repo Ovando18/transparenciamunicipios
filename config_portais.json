@@ -1,0 +1,441 @@
+{
+  "_leia_me": "Arquivo editável sem recompilar o .exe. Fica ao lado do executável. Use a aba 'Diagnóstico' do aplicativo para descobrir rotas, campos e títulos de colunas de um portal e ajuste aqui. Placeholders aceitos nas rotas: {ano} {empresa} {data_ini} {data_fim} {data_ini_iso} {data_fim_iso}.",
+  "versao": 1,
+  "rede": {
+    "timeout_conexao": 15,
+    "timeout_leitura": 45,
+    "tentativas": 3,
+    "backoff": 1.5,
+    "pausa_entre_requisicoes": 0.3,
+    "permitir_ssl_inseguro": true,
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) RoboTransparenciaCREAMS/1.0"
+  },
+  "coleta": {
+    "municipios_em_paralelo": 4,
+    "max_paginas_por_listagem": 30,
+    "max_links_descoberta": 4,
+    "vinculo_por_fornecedor": true
+  },
+  "palavras_chave": [
+    "obra",
+    "obras",
+    "engenharia",
+    "engenheiro",
+    "pavimentação",
+    "pavimentacao asfáltica",
+    "recapeamento",
+    "tapa-buraco",
+    "tapa buraco",
+    "drenagem",
+    "construção",
+    "reforma",
+    "ampliação",
+    "edificação",
+    "edificações",
+    "ponte",
+    "bueiro",
+    "galeria pluvial",
+    "saneamento",
+    "esgotamento sanitário",
+    "abastecimento de água",
+    "rede de água",
+    "topografia",
+    "topográfico",
+    "levantamento planialtimétrico",
+    "georreferenciamento",
+    "geotecnia",
+    "geológico",
+    "geologia",
+    "agronomia",
+    "agrônomo",
+    "agronômico",
+    "assistência técnica rural",
+    "ambiental",
+    "licenciamento ambiental",
+    "fiscalização de obra",
+    "supervisão de obra",
+    "laudo técnico",
+    "sondagem",
+    "terraplenagem",
+    "terraplanagem",
+    "cascalhamento",
+    "patrolamento",
+    "encascalhamento",
+    "iluminação pública",
+    "rede elétrica",
+    "subestação",
+    "poço artesiano",
+    "poço tubular",
+    "perfuração de poço",
+    "arquitetura",
+    "instalações prediais",
+    "instalações elétricas",
+    "projeto executivo",
+    "projeto básico",
+    "manutenção predial",
+    "meio-fio",
+    "calçamento",
+    "sinalização viária",
+    "estrada vicinal",
+    "aterro sanitário",
+    "barragem",
+    "muro de arrimo",
+    "cobertura metálica",
+    "estrutura metálica",
+    "climatização",
+    "sistema de incêndio",
+    "SPDA",
+    "PPCI",
+    "anotação de responsabilidade técnica"
+  ],
+  "termos_exclusao": [
+    "gêneros alimentícios",
+    "material de expediente",
+    "medicamentos",
+    "material escolar"
+  ],
+  "perfis": {
+    "fiorilli_scpi": {
+      "classe": "fiorilli_scpi",
+      "assinaturas": [
+        "fiorilli",
+        "scpi",
+        "AcessoIndividual",
+        "VersaoJson",
+        "Transparência Municipal",
+        "rcmsuporte"
+      ],
+      "empresa_padrao": "1",
+      "descoberta_automatica": true,
+      "rotas": {
+        "contratos": [
+          {
+            "formato": "json",
+            "caminho": "VersaoJson/LicitacoesEContratos/?Listagem=Contratos&Empresa={empresa}&Ano={ano}&strTipoContrato=&strNumeroContrato=&strObjeto=&strFornecedor=&MostrarFornecedor=True"
+          },
+          {
+            "formato": "html",
+            "caminho": "Default.aspx?AcessoIndividual=lnkContratos"
+          },
+          {
+            "formato": "html",
+            "caminho": "Default.aspx?AcessoIndividual=lnkLicitacoesContratos"
+          }
+        ],
+        "ordens_servico": [
+          {
+            "formato": "json",
+            "caminho": "VersaoJson/Obras/?Listagem=OrdensDeServico&Empresa={empresa}&Ano={ano}"
+          },
+          {
+            "formato": "html",
+            "caminho": "Default.aspx?AcessoIndividual=lnkOrdensDeServico"
+          },
+          {
+            "formato": "html",
+            "caminho": "Default.aspx?AcessoIndividual=lnkOrdemServico"
+          },
+          {
+            "formato": "html",
+            "caminho": "Default.aspx?AcessoIndividual=lnkObras"
+          }
+        ],
+        "empenhos": [
+          {
+            "formato": "json",
+            "caminho": "VersaoJson/Despesas/?Listagem=DespesasporEmpenho&DiaInicioPeriodo=01&MesInicialPeriodo=01&DiaFinalPeriodo=31&MesFinalPeriodo=12&Ano={ano}&Empresa={empresa}&MostrarFornecedor=True&strHistorico="
+          },
+          {
+            "formato": "html",
+            "caminho": "Default.aspx?AcessoIndividual=lnkDespesasPorEmpenho"
+          },
+          {
+            "formato": "html",
+            "caminho": "Default.aspx?AcessoIndividual=lnkEmpenhos"
+          }
+        ]
+      },
+      "formulario": {
+        "campos_ano": [
+          "Ano",
+          "Exercicio",
+          "Exercício"
+        ],
+        "campos_data_inicial": [
+          "DataInicial",
+          "DtInicial",
+          "DataInicio",
+          "DtIni",
+          "PeriodoInicial",
+          "De"
+        ],
+        "campos_data_final": [
+          "DataFinal",
+          "DtFinal",
+          "DataFim",
+          "DtFim",
+          "PeriodoFinal",
+          "Ate"
+        ],
+        "botoes_consulta": [
+          "Consultar",
+          "Pesquisar",
+          "Filtrar",
+          "Buscar",
+          "Listar",
+          "Gerar"
+        ]
+      }
+    },
+    "generico": {
+      "classe": "generico",
+      "assinaturas": [],
+      "descoberta_automatica": true,
+      "rotas": {
+        "contratos": [],
+        "ordens_servico": [],
+        "empenhos": []
+      },
+      "formulario": {
+        "campos_ano": [
+          "Ano",
+          "Exercicio",
+          "Exercício"
+        ],
+        "campos_data_inicial": [
+          "DataInicial",
+          "DataInicio",
+          "DtIni"
+        ],
+        "campos_data_final": [
+          "DataFinal",
+          "DataFim",
+          "DtFim"
+        ],
+        "botoes_consulta": [
+          "Consultar",
+          "Pesquisar",
+          "Filtrar",
+          "Buscar"
+        ]
+      }
+    }
+  },
+  "descoberta_links": {
+    "contratos": [
+      "contrato",
+      "contratos",
+      "licitacoes e contratos"
+    ],
+    "ordens_servico": [
+      "ordem de servico",
+      "ordens de servico",
+      "ordemservico",
+      "ordensdeservico",
+      "obras"
+    ],
+    "empenhos": [
+      "empenho",
+      "empenhos",
+      "despesas por empenho",
+      "despesa"
+    ]
+  },
+  "sinonimos_colunas": {
+    "contratos": {
+      "numero": [
+        "Nº Contrato",
+        "N° Contrato",
+        "Número do Contrato",
+        "Numero Contrato",
+        "Contrato",
+        "NumeroContrato",
+        "Número",
+        "Numero",
+        "Nº",
+        "strNumeroContrato"
+      ],
+      "ano": [
+        "Ano",
+        "Exercício",
+        "Exercicio"
+      ],
+      "data": [
+        "Data Assinatura",
+        "Assinatura",
+        "Data",
+        "DataAssinatura",
+        "Dt. Assinatura"
+      ],
+      "fornecedor": [
+        "Contratado",
+        "Fornecedor",
+        "Credor",
+        "Razão Social",
+        "Nome Fornecedor",
+        "Empresa",
+        "NomeFornecedor",
+        "strFornecedor"
+      ],
+      "cnpj": [
+        "CNPJ/CPF",
+        "CPF/CNPJ",
+        "CNPJ",
+        "CPF",
+        "CnpjCpf",
+        "Documento"
+      ],
+      "objeto": [
+        "Objeto",
+        "Descrição",
+        "Descricao",
+        "Objeto do Contrato",
+        "strObjeto",
+        "Histórico"
+      ],
+      "valor": [
+        "Valor Contratado",
+        "Valor Global",
+        "Valor Total",
+        "Valor",
+        "ValorContrato",
+        "vlrContrato"
+      ],
+      "vigencia": [
+        "Vigência",
+        "Vigencia",
+        "Data Vencimento",
+        "Término",
+        "Fim Vigência",
+        "Validade",
+        "DataVencimento"
+      ]
+    },
+    "ordens_servico": {
+      "numero": [
+        "Nº OS",
+        "Nº Ordem",
+        "Ordem de Serviço",
+        "Número da OS",
+        "Numero OS",
+        "OS",
+        "Número",
+        "Numero",
+        "Nº"
+      ],
+      "ano": [
+        "Ano",
+        "Exercício"
+      ],
+      "data": [
+        "Data Emissão",
+        "Data da OS",
+        "Data Início",
+        "Data"
+      ],
+      "fornecedor": [
+        "Contratado",
+        "Fornecedor",
+        "Empresa",
+        "Credor"
+      ],
+      "cnpj": [
+        "CNPJ/CPF",
+        "CPF/CNPJ",
+        "CNPJ"
+      ],
+      "objeto": [
+        "Objeto",
+        "Descrição",
+        "Descricao",
+        "Serviço",
+        "Obra"
+      ],
+      "valor": [
+        "Valor",
+        "Valor da OS"
+      ],
+      "contrato_ref": [
+        "Contrato",
+        "Nº Contrato",
+        "Número do Contrato",
+        "Contrato Nº"
+      ]
+    },
+    "empenhos": {
+      "numero": [
+        "Nº Empenho",
+        "N° Empenho",
+        "Número do Empenho",
+        "Empenho",
+        "NumeroEmpenho",
+        "Número",
+        "Numero",
+        "Nº"
+      ],
+      "ano": [
+        "Ano",
+        "Exercício"
+      ],
+      "data": [
+        "Data Empenho",
+        "Data Emissão",
+        "Data",
+        "DataEmpenho",
+        "Dt. Empenho"
+      ],
+      "fornecedor": [
+        "Fornecedor",
+        "Credor",
+        "Favorecido",
+        "Razão Social",
+        "NomeFornecedor",
+        "Nome"
+      ],
+      "cnpj": [
+        "CNPJ/CPF",
+        "CPF/CNPJ",
+        "CNPJ",
+        "CPF",
+        "CnpjCpf"
+      ],
+      "valor": [
+        "Valor Empenhado",
+        "Empenhado",
+        "Valor",
+        "ValorEmpenhado",
+        "vlrEmpenhado"
+      ],
+      "historico": [
+        "Histórico",
+        "Historico",
+        "Descrição",
+        "Especificação",
+        "Objeto"
+      ],
+      "contrato_ref": [
+        "Contrato",
+        "Nº Contrato",
+        "Número Contrato",
+        "NumeroContrato"
+      ]
+    }
+  },
+  "urls_municipios": {
+    "_exemplo_Aquidauana": ""
+  },
+  "municipios": {
+    "_exemplo": {
+      "perfil": "auto",
+      "empresa": "1",
+      "rotas": {
+        "contratos": [
+          {
+            "formato": "html",
+            "caminho": "Default.aspx?AcessoIndividual=lnkContratos"
+          }
+        ]
+      }
+    }
+  }
+}

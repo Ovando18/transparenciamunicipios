@@ -1,0 +1,368 @@
+"""Orquestrador da pesquisa: executa os scrapers por município em paralelo,
+aplica o filtro temático (Engenharia, Agronomia e Geociências) e vincula
+Ordens de Serviço e Empenhos a cada contrato relevante.
+
+A comunicação com a interface é feita por eventos (dicts) enviados à função
+`emitir`, o que mantém a GUI livre de travamentos (fila + after()).
+"""
+from __future__ import annotations
+
+import re
+import threading
+import traceback
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass, field
+from typing import Callable
+
+from municipalities_data import Municipio, normalizar
+from scrapers import Cancelado, Documento, Http, criar_scraper
+from scrapers.base import chave_numero, so_digitos
+
+Emissor = Callable[[dict], None]
+
+COLUNAS_PRINCIPAIS = [
+    "Município", "Área", "Responsável Área", "Ano", "Nº Contrato", "Data", "Contratado", "CNPJ/CPF",
+    "Objeto", "Valor", "Vigência", "Termos Encontrados", "Link Contrato",
+    "Ordem de Serviço", "Link Ordem de Serviço", "Empenho", "Valor Empenhado", "Link Empenho",
+    "Critério de Vínculo", "Observações", "URL Portal Base", "Perfil do Portal",
+]
+COLUNAS_DETALHE = [
+    "Município", "Área", "Tipo", "Nº Contrato Vinculado", "Número", "Data", "Fornecedor", "CNPJ/CPF",
+    "Valor", "Histórico/Objeto", "Termos Encontrados", "Link", "Critério de Vínculo", "URL Portal Base",
+]
+COLUNAS_OCORRENCIAS = ["Município", "Área", "Situação", "Mensagem", "URL Portal Base"]
+
+
+# ---------------------------------------------------------------------------
+# Filtro temático
+# ---------------------------------------------------------------------------
+class FiltroTematico:
+    def __init__(self, palavras: list[str], exclusoes: list[str] | None = None):
+        self.palavras = [p for p in (x.strip() for x in palavras) if p]
+        self.exclusoes = [p for p in (x.strip() for x in (exclusoes or [])) if p]
+        self._re = [(p, self._compilar(p)) for p in self.palavras]
+        self._re_ex = [(p, self._compilar(p)) for p in self.exclusoes]
+
+    @staticmethod
+    def _compilar(termo: str):
+        t = re.escape(normalizar(termo)).replace(r"\ ", r"\s+")
+        # termos curtos exigem palavra inteira; longos aceitam plural/derivação
+        return re.compile(rf"\b{t}\b" if len(normalizar(termo)) <= 4 else rf"\b{t}")
+
+    def termos(self, txt: str) -> list[str]:
+        n = normalizar(txt)
+        if not n:
+            return []
+        if any(r.search(n) for _, r in self._re_ex):
+            return []
+        return [p for p, r in self._re if r.search(n)]
+
+
+# ---------------------------------------------------------------------------
+# Vinculação
+# ---------------------------------------------------------------------------
+RE_CONTRATO_CITADO = re.compile(r"\b(?:CONTRATO|CONTR\.?|CT|TERMO DE CONTRATO)\W{0,6}(?:N\W{0,3}|NO\W{0,3}|NUMERO\W{0,3})?(\d{1,6})\s*/\s*(\d{2,4})")
+
+
+def _fornecedor_chave(d: Documento) -> tuple[str, str]:
+    cnpj = so_digitos(d.cnpj)
+    nome = re.sub(r"\b(LTDA|ME|EPP|EIRELI|S\s*A|SA)\b", "", normalizar(d.fornecedor))
+    nome = re.sub(r"[^A-Z0-9 ]", "", nome).strip()
+    return (cnpj if len(cnpj) >= 11 else ""), nome
+
+
+def _ano_int(s: str) -> int:
+    m = re.search(r"(19|20)\d{2}", s or "")
+    return int(m.group(0)) if m else 0
+
+
+def vincular(contratos: list[Documento], docs: list[Documento], por_fornecedor: bool = True) -> dict[int, list[tuple[Documento, str]]]:
+    idx_num: dict[str, list[int]] = {}
+    for i, c in enumerate(contratos):
+        k = chave_numero(c.numero, c.ano)
+        if k:
+            idx_num.setdefault(k, []).append(i)
+            idx_num.setdefault(k.split("/")[0] + "/*", []).append(i)
+
+    res: dict[int, list[tuple[Documento, str]]] = {}
+    sem_vinculo: list[Documento] = []
+    for d in docs:
+        alvo: list[int] = []
+        crit = ""
+        if d.contrato_ref:
+            k = chave_numero(d.contrato_ref, d.ano)
+            alvo = idx_num.get(k, []) or (idx_num.get(k.split("/")[0] + "/*", []) if "/" not in d.contrato_ref else [])
+            crit = "Nº do contrato informado no registro"
+        if not alvo:
+            n = normalizar(" ".join([d.extras.get("historico", ""), d.objeto]))
+            for m in RE_CONTRATO_CITADO.finditer(n):
+                k = chave_numero(f"{m.group(1)}/{m.group(2)}")
+                if k in idx_num:
+                    alvo = idx_num[k]
+                    crit = "Nº do contrato citado no histórico"
+                    break
+        if alvo:
+            for i in dict.fromkeys(alvo):
+                res.setdefault(i, []).append((d, crit))
+        else:
+            sem_vinculo.append(d)
+
+    if por_fornecedor:
+        por_cnpj: dict[str, list[int]] = {}
+        por_nome: dict[str, list[int]] = {}
+        for i, c in enumerate(contratos):
+            cnpj, nome = _fornecedor_chave(c)
+            if cnpj:
+                por_cnpj.setdefault(cnpj, []).append(i)
+            if nome:
+                por_nome.setdefault(nome, []).append(i)
+        for d in sem_vinculo:
+            cnpj, nome = _fornecedor_chave(d)
+            cands, base = [], ""
+            if cnpj and cnpj in por_cnpj:
+                cands, base = por_cnpj[cnpj], "Mesmo fornecedor (CNPJ/CPF)"
+            elif nome and nome in por_nome:
+                cands, base = por_nome[nome], "Mesmo fornecedor (nome)"
+            ano_d = _ano_int(d.data) or _ano_int(d.ano)
+            cands = [i for i in cands if not ano_d or not _ano_int(contratos[i].ano) or ano_d >= _ano_int(contratos[i].ano)]
+            for i in cands:
+                crit = base + (" — conferir: fornecedor com vários contratos" if len(cands) > 1 else "")
+                res.setdefault(i, []).append((d, crit))
+    return res
+
+
+# ---------------------------------------------------------------------------
+# Resultado
+# ---------------------------------------------------------------------------
+@dataclass
+class ResultadoBusca:
+    principais: list[dict] = field(default_factory=list)
+    ordens_servico: list[dict] = field(default_factory=list)
+    empenhos: list[dict] = field(default_factory=list)
+    ocorrencias: list[dict] = field(default_factory=list)
+    municipios_consultados: int = 0
+    parametros: dict = field(default_factory=dict)
+
+    def resumo(self) -> dict:
+        p = self.principais
+        return {
+            "Municípios consultados": self.municipios_consultados,
+            "Contratos encontrados (filtro temático)": len(p),
+            "Registros com Link de Contrato": sum(1 for r in p if r.get("Link Contrato")),
+            "Registros com Ordem de Serviço": sum(1 for r in p if r.get("Ordem de Serviço")),
+            "Registros com Link de OS": sum(1 for r in p if r.get("Link Ordem de Serviço")),
+            "Registros com Empenho": sum(1 for r in p if r.get("Empenho")),
+            "Registros com Link de Empenho": sum(1 for r in p if r.get("Link Empenho")),
+            "Ordens de Serviço vinculadas": len(self.ordens_servico),
+            "Empenhos relacionados": len(self.empenhos),
+            "Ocorrências (falhas/sem URL)": len(self.ocorrencias),
+        }
+
+
+# ---------------------------------------------------------------------------
+# Motor
+# ---------------------------------------------------------------------------
+class MotorBusca:
+    def __init__(self, cfg: dict, municipios: list[Municipio], anos: list[int], emitir: Emissor,
+                 palavras: list[str], exclusoes: list[str], buscar_os: bool = True, buscar_empenhos: bool = True,
+                 paralelos: int | None = None):
+        self.cfg = cfg
+        self.municipios = municipios
+        self.anos = anos
+        self.emitir = emitir
+        self.filtro = FiltroTematico(palavras, exclusoes)
+        self.buscar_os = buscar_os
+        self.buscar_emp = buscar_empenhos
+        self.paralelos = max(1, int(paralelos or cfg.get("coleta", {}).get("municipios_em_paralelo", 4)))
+        self.cancel = threading.Event()
+        self.resultado = ResultadoBusca(parametros={"anos": anos, "palavras": self.filtro.palavras})
+        self._lock = threading.Lock()
+
+    # eventos ---------------------------------------------------------------
+    def _log(self, msg: str, muni: str = ""):
+        self.emitir({"tipo": "log", "msg": f"[{muni}] {msg}" if muni else msg})
+
+    def _status(self, m: Municipio, situacao: str, **info):
+        self.emitir({"tipo": "status", "municipio": m.nome, "area": m.area, "situacao": situacao, **info})
+
+    def cancelar(self):
+        self.cancel.set()
+
+    # execução ------------------------------------------------------------
+    def executar(self) -> ResultadoBusca:
+        total = len(self.municipios)
+        feitos = 0
+        self._log(f"Iniciando pesquisa: {total} município(s), exercício(s) {', '.join(map(str, self.anos))}.")
+        with ThreadPoolExecutor(max_workers=self.paralelos, thread_name_prefix="muni") as ex:
+            futs = {ex.submit(self._processar, m): m for m in self.municipios}
+            for fut in as_completed(futs):
+                m = futs[fut]
+                try:
+                    fut.result()
+                except Cancelado:
+                    self._status(m, "Cancelado")
+                except Exception as e:  # noqa: BLE001 — nunca derruba os demais municípios
+                    self._registrar_ocorrencia(m, "Erro", f"{e.__class__.__name__}: {e}")
+                    self._status(m, "Erro", mensagem=str(e)[:200])
+                    self._log("Falha inesperada:\n" + traceback.format_exc(limit=3), m.nome)
+                feitos += 1
+                self.emitir({"tipo": "progresso", "feitos": feitos, "total": total})
+        self.resultado.municipios_consultados = sum(1 for m in self.municipios if m.tem_url)
+        self.emitir({"tipo": "fim", "cancelado": self.cancel.is_set()})
+        return self.resultado
+
+    def _registrar_ocorrencia(self, m: Municipio, situacao: str, msg: str):
+        with self._lock:
+            self.resultado.ocorrencias.append({
+                "Município": m.nome, "Área": m.area, "Situação": situacao, "Mensagem": msg, "URL Portal Base": m.url,
+            })
+
+    def _processar(self, m: Municipio):
+        if self.cancel.is_set():
+            raise Cancelado()
+        if not m.tem_url:
+            msg = "Município sem URL de Portal da Transparência cadastrada (inclua em config_portais.json > urls_municipios)."
+            self._log("⚠ " + msg, m.nome)
+            self._registrar_ocorrencia(m, "Sem URL", msg)
+            self._status(m, "Sem URL", mensagem=msg)
+            return
+
+        self._status(m, "Conectando…")
+        self._log(f"Consultando {m.url}", m.nome)
+        log = lambda s: self._log(s, m.nome)  # noqa: E731
+        http = Http(self.cfg.get("rede", {}), log, self.cancel)
+        op = self._opcoes_municipio(m)
+        try:
+            sc = criar_scraper(m.url, self.cfg, http, log, op)
+        except Cancelado:
+            raise
+        except Exception as e:  # noqa: BLE001
+            msg = f"Portal inacessível: {e.__class__.__name__}: {str(e)[:160]}"
+            self._log("✖ " + msg, m.nome)
+            self._registrar_ocorrencia(m, "Inacessível", msg)
+            self._status(m, "Inacessível", mensagem=msg)
+            return
+
+        perfil = sc.nome_perfil
+        contratos_rel: list[tuple[Documento, list[str]]] = []
+        todos_os: list[Documento] = []
+        todos_emp: list[Documento] = []
+        urls_list = {"contratos": "", "ordens_servico": "", "empenhos": ""}
+        total_contratos = 0
+
+        for ano in self.anos:
+            self._status(m, f"Contratos {ano}…", perfil=perfil)
+            docs, url = sc.coletar("contratos", ano)
+            urls_list["contratos"] = urls_list["contratos"] or url
+            total_contratos += len(docs)
+            for d in docs:
+                t = self.filtro.termos(d.objeto or d.extras.get("linha", ""))
+                if t:
+                    contratos_rel.append((d, t))
+            log(f"  {ano}: {len(docs)} contrato(s) lidos; {sum(1 for d, _ in contratos_rel if d.ano == str(ano) or not d.ano)} relevante(s) acumulado(s).")
+
+            if self.buscar_os:
+                self._status(m, f"Ordens de Serviço {ano}…", perfil=perfil)
+                docs, url = sc.coletar("ordens_servico", ano)
+                urls_list["ordens_servico"] = urls_list["ordens_servico"] or url
+                todos_os.extend(docs)
+                log(f"  {ano}: {len(docs)} ordem(ns) de serviço lida(s).")
+            if self.buscar_emp:
+                self._status(m, f"Empenhos {ano}…", perfil=perfil)
+                docs, url = sc.coletar("empenhos", ano)
+                urls_list["empenhos"] = urls_list["empenhos"] or url
+                todos_emp.extend(docs)
+                log(f"  {ano}: {len(docs)} empenho(s) lido(s).")
+
+        contratos_rel = self._deduplicar(contratos_rel)
+        contratos = [c for c, _ in contratos_rel]
+        por_forn = bool(self.cfg.get("coleta", {}).get("vinculo_por_fornecedor", True))
+        v_os = vincular(contratos, todos_os, por_forn)
+        v_emp = vincular(contratos, todos_emp, por_forn)
+
+        principais, det_os, det_emp = [], [], []
+        vinculados_emp = set()
+        for i, (c, termos) in enumerate(contratos_rel):
+            oss, emps = v_os.get(i, []), v_emp.get(i, [])
+            obs = []
+            link_c = c.link
+            if not link_c and (c.origem or urls_list["contratos"]):
+                link_c = c.origem or urls_list["contratos"]
+                obs.append("Link do contrato aponta para a listagem (portal sem link direto).")
+            link_os = next((d.link for d, _ in oss if d.link), "") or (oss[0][0].origem if oss else "")
+            link_emp = next((d.link for d, _ in emps if d.link), "") or (emps[0][0].origem if emps else "")
+            if len(emps) > 1:
+                obs.append(f"{len(emps)} empenhos vinculados (ver aba Empenhos).")
+            if len(oss) > 1:
+                obs.append(f"{len(oss)} OS vinculadas (ver aba Ordens de Serviço).")
+            criterios = sorted({cr for _, cr in oss + emps})
+            principais.append({
+                "Município": m.nome, "Área": m.area, "Responsável Área": m.responsavel, "Ano": c.ano,
+                "Nº Contrato": c.numero, "Data": c.data, "Contratado": c.fornecedor, "CNPJ/CPF": c.cnpj,
+                "Objeto": c.objeto, "Valor": c.valor, "Vigência": c.vigencia, "Termos Encontrados": ", ".join(termos),
+                "Link Contrato": link_c,
+                "Ordem de Serviço": "; ".join(d.numero or "s/nº" for d, _ in oss),
+                "Link Ordem de Serviço": link_os,
+                "Empenho": "; ".join(d.numero or "s/nº" for d, _ in emps),
+                "Valor Empenhado": "; ".join(d.valor for d, _ in emps if d.valor),
+                "Link Empenho": link_emp,
+                "Critério de Vínculo": " | ".join(criterios),
+                "Observações": " ".join(obs), "URL Portal Base": m.url, "Perfil do Portal": perfil,
+            })
+            for d, cr in oss:
+                det_os.append(self._linha_det(m, "Ordem de Serviço", c.numero, d, cr, termos=""))
+            for d, cr in emps:
+                vinculados_emp.add(id(d))
+                det_emp.append(self._linha_det(m, "Empenho", c.numero, d, cr, termos=""))
+
+        # empenhos temáticos sem contrato localizado (ex.: dispensas, contratos não publicados)
+        for d in todos_emp:
+            if id(d) in vinculados_emp:
+                continue
+            t = self.filtro.termos(d.texto_busca())
+            if t:
+                det_emp.append(self._linha_det(m, "Empenho", "", d, "Sem contrato localizado (filtro temático)", ", ".join(t)))
+
+        with self._lock:
+            self.resultado.principais.extend(principais)
+            self.resultado.ordens_servico.extend(det_os)
+            self.resultado.empenhos.extend(det_emp)
+        self.emitir({"tipo": "resultados", "linhas": principais})
+
+        if total_contratos == 0:
+            msg = "Nenhuma listagem de contratos reconhecida — use a aba Diagnóstico para ajustar o config_portais.json."
+            log("⚠ " + msg)
+            self._registrar_ocorrencia(m, "Sem dados", msg)
+        self._status(
+            m, "Concluído", perfil=perfil, contratos=len(principais),
+            os=sum(1 for r in principais if r["Ordem de Serviço"]),
+            empenhos=sum(1 for r in principais if r["Empenho"]),
+            mensagem=f"{total_contratos} contratos lidos" if total_contratos else "Sem listagem de contratos reconhecida",
+        )
+
+    def _opcoes_municipio(self, m: Municipio) -> dict:
+        tabela = self.cfg.get("municipios", {})
+        for nome, op in tabela.items():
+            if normalizar(nome) == normalizar(m.nome) or normalizar(nome) == m.chave:
+                return op
+        return {}
+
+    @staticmethod
+    def _deduplicar(itens: list[tuple[Documento, list[str]]]) -> list[tuple[Documento, list[str]]]:
+        vistos, saida = set(), []
+        for d, t in itens:
+            k = (chave_numero(d.numero, d.ano), normalizar(d.fornecedor), normalizar(d.objeto)[:80])
+            if k in vistos:
+                continue
+            vistos.add(k)
+            saida.append((d, t))
+        return saida
+
+    @staticmethod
+    def _linha_det(m: Municipio, tipo: str, contrato: str, d: Documento, crit: str, termos: str) -> dict:
+        return {
+            "Município": m.nome, "Área": m.area, "Tipo": tipo, "Nº Contrato Vinculado": contrato,
+            "Número": d.numero, "Data": d.data, "Fornecedor": d.fornecedor, "CNPJ/CPF": d.cnpj, "Valor": d.valor,
+            "Histórico/Objeto": d.objeto or d.extras.get("historico", ""), "Termos Encontrados": termos,
+            "Link": d.link or d.origem, "Critério de Vínculo": crit, "URL Portal Base": m.url,
+        }

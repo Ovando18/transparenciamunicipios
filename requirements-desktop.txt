@@ -1,0 +1,8 @@
+# Dependências para gerar o .exe (build.bat)
+requests>=2.31
+urllib3>=2.0
+beautifulsoup4>=4.12
+lxml>=5.0
+openpyxl>=3.1
+Pillow>=10.0
+pyinstaller>=6.5

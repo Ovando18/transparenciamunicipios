@@ -1,0 +1,132 @@
+# Robô de Portais da Transparência — Fiscalização CREA-MS
+
+Aplicativo **desktop** (Windows, `.exe` único) e **web** (Streamlit) para os Agentes de Fiscalização do CREA-MS. Ele pesquisa nos
+Portais da Transparência dos municípios de MS os **contratos de obras e serviços de Engenharia, Agronomia e
+Geociências**, liga a cada contrato as **Ordens de Serviço** e os **Empenhos** encontrados e exporta tudo em
+`.xlsx`, com hiperlinks clicáveis.
+
+## Estrutura
+
+```
+streamlit_app.py        Versão web (Streamlit), com o mesmo motor da versão desktop
+app.py                  Interface gráfica desktop (tkinter): seleção, pesquisa, resultados, log, palavras-chave, diagnóstico
+app_paths.py            Caminhos em execução normal e no .exe (sys._MEIPASS); config externa
+scraper_engine.py       Orquestração em threads, filtro temático, vínculo Contrato ↔ OS ↔ Empenho
+municipalities_data.py  URLs dos portais (Robo_1_transp) + Áreas 2027 (DIVISAO_MUNICIPIOS_2027)
+excel_exporter.py       Geração do .xlsx (openpyxl)
+scrapers/
+  base.py               HTTP com retry/backoff/timeout/SSL; tabelas HTML, ASP.NET WebForms e JSON
+  portal_scraper.py     Coleta guiada por perfil (rotas JSON/HTML, formulário, paginação, descoberta de links)
+  detector.py           Detecção automática do padrão do portal (assinaturas)
+  inspector.py          Modo de inspeção/diagnóstico (URL ou HTML salvo)
+config_portais.json     Configuração editável sem recompilar
+assets/crea_ms_logo.png Logo (cabeçalho); assets/crea_ms.ico (ícone do .exe)
+crea_ms_transparencia.spec / build.bat   Empacotamento PyInstaller
+dados/                  Planilhas originais (URLs e Divisão 2027), conferidas pelos testes
+requirements.txt        Dependências da versão web (lidas pelo Streamlit Cloud)
+requirements-desktop.txt Dependências do build do .exe
+tests/                  Testes com portal simulado (ASP.NET + JSON) e conferência das planilhas
+```
+
+## Gerar o executável (Windows)
+
+1. Instale o Python 3.10 ou mais recente (64 bits) pelo python.org, marcando a opção "Add to PATH".
+2. Dê dois cliques em **`build.bat`**. Ele cria o `.venv`, instala as dependências, roda os testes e gera o executável.
+3. O resultado fica em `dist\RoboTransparencia_CREA-MS.exe`, com uma cópia de `config_portais.json` ao lado.
+
+Comando PyInstaller equivalente:
+
+```bash
+pyinstaller --onefile --windowed --name RoboTransparencia_CREA-MS --icon assets\crea_ms.ico --add-data "assets\crea_ms_logo.png;assets" --add-data "assets\crea_ms.ico;assets" --add-data "config_portais.json;." --hidden-import PIL._tkinter_finder app.py
+```
+
+Para rodar sem compilar: `pip install -r requirements.txt` e depois `python app.py`.
+
+## Versão web (Streamlit)
+
+Para rodar localmente: `pip install -r requirements.txt` e depois `streamlit run streamlit_app.py`.
+
+Para publicar no **Streamlit Community Cloud**:
+
+1. Envie este repositório para o GitHub.
+2. Em share.streamlit.io, entre com a conta do GitHub e clique em **Create app**.
+3. Escolha o repositório, a branch `main` e o arquivo principal `streamlit_app.py`, e clique em **Deploy**.
+
+Diferenças em relação ao `.exe`:
+
+- Palavras-chave editadas na tela valem só para a sessão. Para mudar o padrão, edite `config_portais.json` no
+  GitHub; o app é reimplantado sozinho.
+- A planilha `.xlsx` é baixada pelo botão **Baixar planilha** no navegador.
+- **Atenção à rede:** no Streamlit Cloud, as consultas saem de servidores fora do Brasil (nos EUA). Alguns
+  portais municipais, sobretudo os que respondem por IP e porta (8079/5656), podem bloquear acessos do exterior ou
+  de datacenters. Nesse caso, esses municípios aparecem como "Inacessível" na nuvem e funcionam normalmente no
+  `.exe`, que sai da rede do CREA-MS. Antes de adotar a versão web, teste alguns municípios pela aba Diagnóstico.
+- Pesquisas longas, com muitos municípios, dependem da aba do navegador aberta. O Cloud gratuito tem recursos
+  limitados, então prefira pesquisar por Área.
+
+## Uso
+
+1. **Seleção por Área**: escolha a Área (01 a 18). Aparecem os municípios dela, o responsável 2027 e quais estão
+   sem URL. Use **Carregar área** (substitui a seleção) ou **Adicionar à seleção**.
+2. **Seleção individual**: clique no ☐ para marcar. Barra de espaço alterna as linhas selecionadas. A lista tem
+   busca e o filtro "Só com URL".
+3. Escolha os exercícios, se quer buscar OS e Empenhos, e ajuste timeout e tentativas. Depois clique em **Pesquisar**.
+   - A pesquisa roda em segundo plano, com barra de progresso, a aba **Andamento por município** e o **Log** em tempo real.
+   - Se o portal de um município falhar (rede, SSL, porta), os demais continuam. A falha vai para "Ocorrências".
+4. **Resultados**: tabela com filtro por texto e por município, e resumo com contagens. Duplo clique abre o
+   contrato; o botão direito abre o link da OS, do empenho ou do portal.
+5. **Salvar / Exportar .xlsx**: gera as abas *Resumo*, *Contratos Engenharia*, *Ordens de Serviço*, *Empenhos* e
+   *Ocorrências*. Os links são hiperlinks nativos, o cabeçalho é estilizado, as larguras são automáticas, o painel
+   fica congelado e o autofiltro vem ligado.
+
+### Como os vínculos são feitos (coluna "Critério de Vínculo")
+
+| Critério | Confiança |
+|---|---|
+| Nº do contrato informado no registro (coluna "Contrato" da OS ou do empenho) | alta |
+| Nº do contrato citado no histórico ("contrato nº 12/2025") | alta |
+| Mesmo fornecedor (CNPJ/CPF ou nome) | indício: conferir no portal |
+
+Na aba *Empenhos* também entram os empenhos que passam no filtro temático mas não têm contrato localizado
+(por exemplo, dispensas).
+
+## Ajustar portais sem recompilar (`config_portais.json`)
+
+- `urls_municipios`: cadastra ou corrige URLs (ex.: `"Aquidauana": "http://.../transparencia/"`). Outro caminho é o
+  menu **Configuração → Importar planilha de URLs**, que aceita o mesmo formato de `Robo_1_transp.xlsx`.
+- `perfis.<perfil>.rotas.<tipo>`: rotas candidatas, em ordem, com `"formato": "json"` ou `"html"`. Aceitam os
+  marcadores `{ano}`, `{empresa}`, `{data_ini}` e `{data_fim}`.
+- `perfis.<perfil>.formulario`: nomes dos campos de ano e data e dos botões "Consultar" das telas ASP.NET.
+- `sinonimos_colunas`: títulos de coluna (ou chaves JSON) reconhecidos para cada campo.
+- `municipios.<Nome>`: ajustes por município (`perfil`, `empresa`, `rotas` próprias).
+- `palavras_chave` / `termos_exclusao`: também podem ser editados na aba **Palavras-chave**.
+
+Depois de editar, use **Configuração → Recarregar configuração**.
+
+### Diagnóstico (quando um portal não retorna dados)
+
+Na aba **Diagnóstico**, informe a URL ou clique em "Usar município marcado" e depois em **Inspecionar URL**.
+Outra opção é abrir a tela do portal no navegador, salvar com Ctrl+S e usar **Abrir HTML salvo**. O relatório
+mostra o perfil detectado, os campos do formulário, os botões, os links de Contratos/OS/Empenhos e as tabelas com o
+mapeamento de colunas sugerido, e diz o que incluir no JSON. Se o conteúdo vier por AJAX, abra no navegador
+F12 → Rede → XHR, copie a URL da requisição JSON e cadastre-a como rota `"formato": "json"`.
+
+## Observações importantes
+
+- A maior parte das URLs segue o padrão **SCPI** (portas 8079/5656, `rcmsuporte`). As rotas do perfil
+  `fiorilli_scpi` (`Default.aspx?AcessoIndividual=...` e `VersaoJson/...`) são **candidatas** e precisam ser
+  confirmadas em cada portal pela aba Diagnóstico. Quando nenhuma rota responde, o robô procura sozinho, na página
+  inicial, links de "Contratos", "Ordens de Serviço" e "Empenhos".
+- Portais que só renderizam com JavaScript, sem endpoint JSON acessível, não são lidos por este motor
+  (requests + BeautifulSoup). Nesses casos, cadastre a rota JSON/AJAX como explicado acima.
+- `permitir_ssl_inseguro: true` refaz a requisição sem verificar o certificado apenas quando o certificado do
+  portal é inválido. É uma consulta pública e somente leitura, e o aviso fica registrado no log. Para exigir
+  certificado válido, mude para `false`.
+- **Paranaíba** e **Três Lagoas** têm URL, mas não constam em nenhuma das 18 áreas de 2027. Aparecem com Área "—" e
+  podem ser selecionados individualmente. 38 municípios das áreas ainda não têm URL e aparecem em vermelho.
+
+## Testes
+
+```bash
+python -m unittest discover -s tests -v
+```
