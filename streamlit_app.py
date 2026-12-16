@@ -30,6 +30,13 @@ st.markdown("""
 .cabecalho h1 {font-size:1.6rem;margin:0;color:#fff}
 .cabecalho p {margin:2px 0 0 0;color:#EAF2FB}
 div[data-testid="stMetricValue"] {color:#003B71}
+/* listas suspensas sempre opacas (em alguns celulares o texto do fundo aparecia através da lista) */
+div[data-baseweb="popover"], div[data-baseweb="popover"] > div, div[data-baseweb="popover"] ul,
+div[data-baseweb="menu"], [role="listbox"], div:has(> [role="listbox"]), div:has(> div > [role="listbox"])
+  {background-color:#FFFFFF !important; opacity:1 !important}
+div[data-baseweb="popover"] {z-index:1000010 !important; box-shadow:0 6px 18px rgba(0,0,0,.18) !important}
+/* durante a pesquisa a barra lateral não fica "apagada" */
+section[data-testid="stSidebar"] [data-stale="true"] {opacity:1 !important}
 </style>""", unsafe_allow_html=True)
 
 
@@ -63,7 +70,7 @@ nomes = {m.chave: m for m in catalogo.ordenados()}
 
 def _rotulo(chave: str) -> str:
     m = nomes[chave]
-    return f"{m.nome} (Área {m.area or '—'})" + ("" if m.tem_url else " — SEM URL")
+    return f"{m.nome} (Área {m.area or '—'})" + ("" if m.tem_url else " — via PNCP")
 
 
 def _aplicar_areas(substituir: bool):
@@ -79,7 +86,7 @@ with st.sidebar:
                    format_func=lambda a: f"Área {a} — {AREAS_2027[a]['responsavel']}")
     for a in ss.get("areas_sel", []):
         sem = [m.nome for m in catalogo.por_area(a) if not m.tem_url]
-        st.caption(descricao_area(a, catalogo) + (f"  \n⚠ Sem URL: {', '.join(sem)}" if sem else ""))
+        st.caption(descricao_area(a, catalogo) + (f"  \nSem portal cadastrado (contratos via PNCP): {', '.join(sem)}" if sem else ""))
     b1, b2 = st.columns(2)
     b1.button("Carregar áreas", on_click=_aplicar_areas, args=(True,), width="stretch")
     b2.button("Adicionar", on_click=_aplicar_areas, args=(False,), width="stretch")
@@ -133,7 +140,7 @@ if pesquisar:
     motor = MotorBusca(cfg_exec, munis, list(range(a1, a2 + 1)), fila.put, kw, ex,
                        buscar_os=buscar_os, buscar_empenhos=buscar_emp, paralelos=int(paralelos))
     ss.status = {m.nome: {"Área": m.area, "Situação": "Aguardando", "Perfil": "", "Contratos": "",
-                          "c/ OS": "", "c/ Empenho": "", "Mensagem": m.url or "SEM URL"} for m in munis}
+                          "c/ OS": "", "c/ Empenho": "", "Mensagem": m.url or "Sem portal — busca no PNCP"} for m in munis}
     ss.log, ss.resultado = [], None
     caixa = {}
     th = threading.Thread(target=lambda: caixa.setdefault("res", motor.executar()), daemon=True)

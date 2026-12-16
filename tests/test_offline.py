@@ -152,6 +152,16 @@ class Handler(BaseHTTPRequestHandler):
                     {"municipio_nome": "Cassilândia", "ano": "2025", "numero_contrato_empenho": "000099",
                      "fornecedor_ni": "99999999000199", "data_assinatura": "2025-03-07", "item_url": "/contratos/x/2025/8"},
                 ]
+            if normalizar(g("q")) == "SEM URL" and g("pagina") == "1":
+                base = {"municipio_nome": "Sem URL", "ano": "2025", "fornecedor_nome": "PAVIMENTA MS LTDA",
+                        "fornecedor_ni": "12345678000190", "data_assinatura": "2025-04-02",
+                        "data_fim_vigencia": "2026-04-02", "unidade_nome": "Prefeitura de Sem URL"}
+                itens = [dict(base, numero_contrato_empenho="000012", valor_global=1250000.5, cancelado=False,
+                              description="PAVIMENTAÇÃO ASFÁLTICA E DRENAGEM DE VIAS", item_url="/contratos/111/2025/3"),
+                         dict(base, numero_contrato_empenho="000013", valor_global=10.0, cancelado=False,
+                              description="SERVIÇOS DE LIMPEZA E CONSERVAÇÃO", item_url="/contratos/111/2025/4"),
+                         dict(base, numero_contrato_empenho="000014", valor_global=10.0, cancelado=True,
+                              description="REFORMA DA ESCOLA", item_url="/contratos/111/2025/5")]
             return self._send(json.dumps({"items": itens, "total": len(itens)}), "application/json")
         if u.path.startswith("/scpi/"):
             if "VersaoJson" in u.path:
@@ -232,7 +242,7 @@ class TestMotor(unittest.TestCase):
         sem = Municipio(chave="SEM", nome="Sem URL", area="98")
         motor = MotorBusca(self.cfg, [m, sem], [2025], eventos.append, self.cfg["palavras_chave"], self.cfg["termos_exclusao"])
         res = motor.executar()
-        nums = {r["Nº Contrato"]: r for r in res.principais}
+        nums = {r["Nº Contrato"]: r for r in res.principais if r["Município"] == "Teste"}
         self.assertEqual(set(nums), {"012/2025", "014/2025", "015/2025"}, [e for e in eventos if e["tipo"] == "log"])
         alfa = nums["012/2025"]
         self.assertEqual(alfa["Empenho"], "1001")
@@ -247,7 +257,16 @@ class TestMotor(unittest.TestCase):
         self.assertEqual(eng["Empenho"], "1002")
         self.assertIn("Mesmo fornecedor", eng["Critério de Vínculo"])
         self.assertTrue(any(e["Número"] == "1003" and "Sem contrato" in e["Critério de Vínculo"] for e in res.empenhos))
-        self.assertTrue(any(o["Situação"] == "Sem URL" for o in res.ocorrencias))
+        # município sem portal: contratos de engenharia buscados no PNCP
+        self.assertTrue(any(o["Situação"] == "Somente PNCP" for o in res.ocorrencias))
+        pncp = [r for r in res.principais if r["Município"] == "Sem URL"]
+        self.assertEqual(len(pncp), 1, pncp)                       # o de limpeza e o cancelado ficam de fora
+        self.assertEqual(pncp[0]["Perfil do Portal"], "PNCP")
+        self.assertEqual(pncp[0]["Link Contrato"], "https://pncp.gov.br/app/contratos/111/2025/3")
+        self.assertEqual(pncp[0]["Nº Contrato"], "000012/2025")
+        self.assertEqual(pncp[0]["CNPJ/CPF"], "12.345.678/0001-90")
+        self.assertEqual(pncp[0]["Valor"], "1.250.000,50")
+        self.assertIn("PNCP", pncp[0]["Observações"])
         self.assertEqual(eventos[-1]["tipo"], "fim")
 
         with tempfile.TemporaryDirectory() as d:

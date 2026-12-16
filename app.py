@@ -251,7 +251,7 @@ class App(tk.Tk):
                 continue
             self.tv_muni.insert("", "end", iid=m.chave, values=(
                 MARCADO if m.chave in self.selecionados else DESMARCADO, m.nome, m.area or "—",
-                ("config" if m.origem_url == "config" else "cadastrado") if m.tem_url else "SEM URL"),
+                ("config" if m.origem_url == "config" else "cadastrado") if m.tem_url else "sem portal (PNCP)"),
                 tags=() if m.tem_url else ("semurl",))
         self._atualizar_contagem()
 
@@ -297,7 +297,7 @@ class App(tk.Tk):
         linhas = [descricao_area(a, self.catalogo)]
         sem = [m.nome for m in self.catalogo.por_area(a) if not m.tem_url]
         if sem:
-            linhas.append("Sem URL cadastrada: " + ", ".join(sem))
+            linhas.append("Sem portal cadastrado (contratos via PNCP): " + ", ".join(sem))
         self.lbl_area.configure(text="\n".join(linhas))
 
     def _aplicar_area(self, substituir: bool):
@@ -565,7 +565,7 @@ class App(tk.Tk):
         self.tv_res.delete(*self.tv_res.get_children())
         self.tv_status.delete(*self.tv_status.get_children())
         for m in munis:
-            self.tv_status.insert("", "end", iid=m.chave, values=(m.nome, m.area, "Aguardando", "", "", "", "", m.url or "SEM URL"))
+            self.tv_status.insert("", "end", iid=m.chave, values=(m.nome, m.area, "Aguardando", "", "", "", "", m.url or "Sem portal — busca no PNCP"))
         self.linhas_tela = []
         self.pb.configure(maximum=len(munis), value=0)
         self.bt_pesq.configure(state="disabled")
@@ -614,7 +614,7 @@ class App(tk.Tk):
                     vals[4], vals[5], vals[6] = ev["contratos"], ev.get("os", ""), ev.get("empenhos", "")
                 if ev.get("mensagem"):
                     vals[7] = ev["mensagem"]
-                tag = "ok" if sit == "Concluído" else "erro" if sit in ("Erro", "Inacessível") else "aviso" if sit in ("Sem URL", "Cancelado") else ""
+                tag = "ok" if sit.startswith("Concluído") else "erro" if sit in ("Erro", "Inacessível") else "aviso" if sit in ("Sem URL", "Cancelado") else ""
                 self.tv_status.item(k, values=vals, tags=(tag,) if tag else ())
             self.lbl_status.configure(text=f"{ev['municipio']}: {ev['situacao']}")
         elif t == "progresso":

@@ -18,7 +18,7 @@ from municipalities_data import Municipio, normalizar
 from scrapers import Cancelado, Documento, Http, criar_scraper
 from scrapers.base import chave_numero, so_digitos
 from scrapers.links import VerificadorLinks
-from scrapers.pncp import BuscaPncp
+from scrapers.pncp import BuscaPncp, documentos_pncp
 
 Emissor = Callable[[dict], None]
 
@@ -248,6 +248,8 @@ class MotorBusca:
         if not m.tem_url:
             msg = "Município sem URL de Portal da Transparência cadastrada (inclua em config_portais.json > urls_municipios)."
             self._log("⚠ " + msg, m.nome)
+            if self._somente_pncp(m, "sem Portal da Transparência cadastrado"):
+                return
             self._registrar_ocorrencia(m, "Sem URL", msg)
             self._status(m, "Sem URL", mensagem=msg)
             return
@@ -265,6 +267,8 @@ class MotorBusca:
             msg = f"Portal inacessível: {e.__class__.__name__}: {str(e)[:160]}"
             self._log("✖ " + msg, m.nome)
             self._registrar_ocorrencia(m, "Inacessível", msg)
+            if self._somente_pncp(m, "Portal da Transparência inacessível nesta pesquisa"):
+                return
             self._status(m, "Inacessível", mensagem=msg)
             return
 
@@ -414,6 +418,44 @@ class MotorBusca:
             empenhos=sum(1 for r in principais if r["Empenho"]),
             mensagem=f"{total_contratos} contratos lidos" if total_contratos else "Sem listagem de contratos reconhecida",
         )
+
+    def _somente_pncp(self, m: Municipio, motivo: str) -> bool:
+        """Sem portal municipal utilizável: busca os contratos do município no PNCP.
+        Retorna True se a consulta foi feita (mesmo sem contratos de engenharia)."""
+        cfg_pncp = self.cfg.get("pncp", {})
+        if not cfg_pncp.get("ativo", True) or not cfg_pncp.get("usar_quando_sem_portal", True):
+            return False
+        log = lambda s: self._log(s, m.nome)  # noqa: E731
+        self._status(m, "Consultando PNCP…", perfil="PNCP")
+        busca = BuscaPncp(cfg_pncp, log, self.cancel)
+        try:
+            itens = busca.contratos(m.nome, self.anos)
+        except Cancelado:
+            raise
+        except Exception as e:  # noqa: BLE001
+            log(f"  PNCP indisponível: {e.__class__.__name__}")
+            return False
+        docs = documentos_pncp(itens, self.anos, busca.url_app)
+        rel = [(d, t) for d in docs if (t := self.filtro.termos(d.objeto))]
+        log(f"  PNCP: {len(docs)} contrato(s) nos exercícios pesquisados; {len(rel)} de engenharia.")
+        obs = (f"Município {motivo}: contrato obtido no PNCP (Portal Nacional de Contratações Públicas). "
+               "Ordens de serviço e empenhos não são publicados no PNCP.")
+        principais = [{
+            "Município": m.nome, "Entidade": c.extras.get("entidade", ""), "Área": m.area,
+            "Responsável Área": m.responsavel, "Ano": c.ano, "Nº Contrato": c.numero, "Data": c.data,
+            "Contratado": c.fornecedor, "CNPJ/CPF": c.cnpj, "Objeto": c.objeto, "Valor": c.valor,
+            "Vigência": c.vigencia, "Termos Encontrados": ", ".join(t), "Link Contrato": c.link,
+            "Ordem de Serviço": "", "Link Ordem de Serviço": "", "Empenho": "", "Valor Empenhado": "",
+            "Link Empenho": "", "Critério de Vínculo": "", "Observações": obs,
+            "URL Portal Base": m.url or "", "Perfil do Portal": "PNCP",
+        } for c, t in rel]
+        with self._lock:
+            self.resultado.principais.extend(principais)
+        self.emitir({"tipo": "resultados", "linhas": principais})
+        self._registrar_ocorrencia(m, "Somente PNCP", f"{motivo}; {len(rel)} contrato(s) de engenharia obtidos no PNCP.")
+        self._status(m, "Concluído (PNCP)", perfil="PNCP", contratos=len(principais), os="", empenhos="",
+                     mensagem=f"{len(docs)} contratos no PNCP")
+        return True
 
     def _detalhar_empenhos(self, sc, contratos: list[Documento], empenhos: list[Documento], m: Municipio, log):
         """Consulta o detalhe dos empenhos com chance de pertencer a um contrato relevante

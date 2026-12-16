@@ -140,6 +140,15 @@ A maioria dos municípios da lista usa o SCPI. O robô lê a API pública **Dado
   de empenho (.zip)** e extraia tudo na mesma pasta; no `.exe`, a pasta `<nome da planilha>_fichas` é criada ao lado
   da planilha. A coluna **Ficha do Empenho** da planilha abre a ficha.
 
+## Municípios sem portal cadastrado (busca no PNCP)
+
+Para os municípios das áreas que não têm URL de Portal da Transparência na planilha de links (marcados "via PNCP"),
+e para os portais que não responderem durante a pesquisa, o robô busca os contratos do município no **PNCP**
+(`pncp.gov.br`), aplica o mesmo filtro de engenharia e usa a página do contrato no PNCP como **Link Contrato**.
+O PNCP não publica ordens de serviço nem empenhos, então essas colunas ficam vazias e a coluna **Perfil do Portal**
+mostra "PNCP". Para desligar: `config_portais.json` → `pncp.usar_quando_sem_portal: false`. Quando a URL do portal
+for cadastrada (`urls_municipios`), o município passa a ser pesquisado pelo portal normalmente.
+
 A aba **Diagnóstico** testa essas rotas e mostra quantos registros e quais campos vieram de cada portal.
 
 ## Observações importantes

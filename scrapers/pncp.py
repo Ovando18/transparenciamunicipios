@@ -56,7 +56,7 @@ class BuscaPncp:
                     return r.json()
             except (requests.RequestException, ValueError):
                 pass
-            time.sleep(1.5 * (i + 1))
+            time.sleep(min(1.5 * (i + 1), 6))
         return None
 
     def contratos(self, municipio: str, anos: list[int]) -> list[dict]:
@@ -101,3 +101,32 @@ class BuscaPncp:
             if pontos >= 3 and pontos > pontos_max:
                 melhor, pontos_max = x, pontos
         return f"{self.url_app}{melhor['item_url']}" if melhor and melhor.get("item_url") else ""
+
+
+def _br(iso: str) -> str:
+    m = re.match(r"(\d{4})-(\d{2})-(\d{2})", iso or "")
+    return f"{m.group(3)}/{m.group(2)}/{m.group(1)}" if m else ""
+
+
+def _cnpj_fmt(ni: str) -> str:
+    d = _dig(ni)
+    return f"{d[:2]}.{d[2:5]}.{d[5:8]}/{d[8:12]}-{d[12:]}" if len(d) == 14 else (ni or "")
+
+
+def documentos_pncp(itens: list[dict], anos: list[int], url_app: str = "https://pncp.gov.br/app") -> list[Documento]:
+    """Converte contratos do PNCP em Documentos (para municípios sem portal municipal)."""
+    docs = []
+    for x in itens:
+        if str(x.get("ano", "")) not in {str(a) for a in anos} or x.get("cancelado"):
+            continue
+        num = (x.get("numero_contrato_empenho") or "").strip()
+        valor = x.get("valor_global")
+        docs.append(Documento(
+            tipo="contrato", numero=f"{num}/{x.get('ano')}" if num and "/" not in num else num, ano=str(x.get("ano", "")),
+            data=_br(x.get("data_assinatura", "")), fornecedor=x.get("fornecedor_nome") or "",
+            cnpj=_cnpj_fmt(x.get("fornecedor_ni", "")), objeto=(x.get("description") or "").strip(),
+            valor=(f"{valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".") if isinstance(valor, (int, float)) else str(valor or "")),
+            vigencia=_br(x.get("data_fim_vigencia", "")),
+            link=f"{url_app.rstrip('/')}{x['item_url']}" if x.get("item_url") else "", origem="PNCP",
+            extras={"entidade": x.get("unidade_nome") or x.get("orgao_nome") or ""}))
+    return docs

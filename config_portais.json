@@ -526,7 +526,8 @@
     "url_app": "https://pncp.gov.br/app",
     "uf": "MS",
     "max_paginas": 12,
-    "tentativas": 5,
-    "timeout": 40
+    "tentativas": 8,
+    "timeout": 40,
+    "usar_quando_sem_portal": true
   }
 }
