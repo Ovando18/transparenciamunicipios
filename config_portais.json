@@ -115,7 +115,7 @@
           {
             "formato": "json",
             "antes": "VersaoJson/LicitacoesEContratos/?Listagem=DefineExercicio&ConectarExercicio={ano}&Empresa={empresa}",
-            "caminho": "VersaoJson/LicitacoesEContratos/?ConectarExercicio={ano}&Listagem=Contratos&Exercicio={ano}&Ano={ano}&Empresa={empresa}&MostraDadosConsolidado=False&ContratosApenasPublicados=False",
+            "caminho": "VersaoJson/LicitacoesEContratos/?ConectarExercicio={ano}&Listagem=Contratos&Exercicio={ano}&Ano={ano}&Empresa={empresa}&MostraDadosConsolidado=True&ContratosApenasPublicados=False",
             "timeout": 120
           },
           {
@@ -141,8 +141,18 @@
           {
             "formato": "json",
             "antes": "VersaoJson/Despesas/?Listagem=DefineExercicio&ConectarExercicio={ano}&Empresa={empresa}",
-            "caminho": "VersaoJson/Despesas/?ConectarExercicio={ano}&Listagem=DespesasGerais&DiaInicioPeriodo=01&MesInicialPeriodo=01&DiaFinalPeriodo=31&MesFinalPeriodo=12&Exercicio={ano}&Ano={ano}&Empresa={empresa}&MostrarFornecedor=True&MostraDadosConsolidado=False&UFParaFiltroCOVID=&MostrarCNPJFornecedor=True&ApenasIDEmpenho=False",
-            "timeout": 180
+            "caminho": "VersaoJson/Despesas/?ConectarExercicio={ano}&Listagem=DespesasGerais&DiaInicioPeriodo=01&MesInicialPeriodo={mes_ini}&DiaFinalPeriodo={dia_fim}&MesFinalPeriodo={mes_fim}&Exercicio={ano}&Ano={ano}&Empresa={empresa}&MostrarFornecedor=True&MostraDadosConsolidado=False&UFParaFiltroCOVID=&MostrarCNPJFornecedor=True&ApenasIDEmpenho=False",
+            "timeout": 120,
+            "por_empresa": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "dividir_por_mes": true,
+            "parar_apos_vazias": 2
           },
           {
             "formato": "html",
@@ -196,6 +206,11 @@
             "HISTORICO",
             "HISTORICOEMPENHO",
             "PRODU"
+          ],
+          "entidade": [
+            "NOMEEMPRESA",
+            "ENTIDADE",
+            "NOMEENTIDADE"
           ]
         }
       }
@@ -276,6 +291,7 @@
         "Exercicio"
       ],
       "data": [
+        "DTASSI",
         "VIGENI",
         "DATA_INICIO",
         "Data Assinatura",
@@ -341,6 +357,18 @@
         "TIPOCOOBRA",
         "TIPOOBRA",
         "Tipo de Obra"
+      ],
+      "numero_alt": [
+        "CONTRATONUM",
+        "NUMCONTRATO"
+      ],
+      "entidade": [
+        "ENTIDADE",
+        "NOMEEMPRESA",
+        "Entidade"
+      ],
+      "empresa": [
+        "EMPRESA"
       ]
     },
     "ordens_servico": {
@@ -464,6 +492,14 @@
         "TPEM",
         "Tipo Empenho",
         "Tipo"
+      ],
+      "entidade": [
+        "NOMEEMPRESA",
+        "ENTIDADE",
+        "Entidade"
+      ],
+      "empresa": [
+        "EMPRESA"
       ]
     }
   },

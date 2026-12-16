@@ -41,27 +41,38 @@ EMPENHOS = [
 ]
 
 # Formato real da API "Dados Abertos" do SCPI/Fiorilli (VersaoJson)
-SCPI_CONTRATOS = [
-    {"CODIGO": "345", "NUMERO": "21/2025", "FORNECEDOR": "PAVIMENTA MS LTDA", "INSMF": "12.345.678/0001-90",
-     "OBJETO": "RECAPEAMENTO ASFALTICO DE VIAS URBANAS", "VALCON": "850.000,00", "VIGENI": "01/02/2025",
-     "VIGENF": "31/12/2025", "TIPOCOOBRA": ""},
-    {"CODIGO": "346", "NUMERO": "22/2025", "FORNECEDOR": "LIMPA TUDO", "INSMF": "98.765.432/0001-10",
-     "OBJETO": "SERVICOS DE LIMPEZA E CONSERVACAO", "VALCON": "100.000,00", "VIGENI": "", "VIGENF": "", "TIPOCOOBRA": ""},
-    {"CODIGO": "347", "NUMERO": "23/2025", "FORNECEDOR": "CONSTRUTORA SUL", "INSMF": "11.111.111/0001-11",
-     "OBJETO": "EXECUCAO CONFORME PROJETO E MEMORIAL", "VALCON": "1.200.000,00", "VIGENI": "", "VIGENF": "",
-     "TIPOCOOBRA": "CONSTRUÇÃO"},
+SCPI_CONTRATOS = [   # campos como no portal real de Cassilândia
+    {"CODIGO": "0021/25", "ANO": "2025", "CONTRATONUM": "000005", "ENTIDADE": "Prefeitura Municipal de Teste",
+     "FORNECEDOR": "PAVIMENTA MS LTDA", "INSMF": "12.345.678/0001-90", "VALCON": "850000,00",
+     "DTASSI": "01/02/2025 00:00:00", "VIGENI": "01/02/2025 00:00:00", "VIGENF": "31/12/2025 00:00:00",
+     "OBJETO_COMPLETO": "RECAPEAMENTO ASFALTICO DE VIAS URBANAS, CONFORME PROJETO", "OBJETO": "RECAPEAMENTO ASF",
+     "TIPOCOOBRA": "99"},
+    {"CODIGO": "0022/25", "ANO": "2025", "CONTRATONUM": "000006", "ENTIDADE": "Prefeitura Municipal de Teste",
+     "FORNECEDOR": "LIMPA TUDO", "VALCON": "100000,00", "OBJETO_COMPLETO": "SERVICOS DE LIMPEZA E CONSERVACAO",
+     "OBJETO": "SERVICOS DE LIMPEZA", "TIPOCOOBRA": "99"},
+    {"CODIGO": "0003/25", "ANO": "2025", "CONTRATONUM": "000001", "ENTIDADE": "Câmara Municipal de Teste",
+     "FORNECEDOR": "CONSTRUTORA SUL", "VALCON": "180532,14", "DTASSI": "07/03/2025 00:00:00",
+     "OBJETO_COMPLETO": "EXECUÇÃO DE SERVIÇOS COMUNS DE ENGENHARIA PARA REFORMA DO PRÉDIO DA CÂMARA",
+     "OBJETO": "EXECUÇÃO DE SERV", "TIPOCOOBRA": "99"},
 ]
-SCPI_DESPESAS = [
-    {"EMPRESA": "1", "CODIGO": "501", "TPEM": "GL", "DATAE": "05/03/2025", "NOMEFOR": "PAVIMENTA MS LTDA",
-     "CPFFORMATADO": "12.345.678/0001-90", "EMPENHADO": "200.000,00", "LIQUIDADO": "0,00", "PAGO": "0,00", "PRODU": ""},
-    {"EMPRESA": "1", "CODIGO": "502", "TPEM": "OR", "DATAE": "06/03/2025", "NOMEFOR": "PAVIMENTA MS LTDA",
-     "CPFFORMATADO": "12.345.678/0001-90", "EMPENHADO": "15.000,00", "LIQUIDADO": "0,00", "PAGO": "0,00", "PRODU": ""},
-    {"EMPRESA": "1", "CODIGO": "503", "TPEM": "OR", "DATAE": "07/03/2025", "NOMEFOR": "CONSTRUTORA SUL",
-     "CPFFORMATADO": "11.111.111/0001-11", "EMPENHADO": "300.000,00", "LIQUIDADO": "0,00", "PAGO": "0,00", "PRODU": ""},
-]
-SCPI_DETALHES = {"501": {"NUMCONTRATO": "21/2025", "HISTORICO": "1A MEDICAO DO RECAPEAMENTO"},
-                 "502": {"NUMCONTRATO": "0", "HISTORICO": "REAJUSTE"},
-                 "503": {"NUMCONTRATO": "23", "HISTORICO": "EXECUCAO DA OBRA"}}
+# Empenhos por entidade (Empresa). Como no portal real, a listagem consolidada dá erro 500,
+# e a Prefeitura (2) também dá 500 no ano inteiro — só responde mês a mês.
+SCPI_DESPESAS = {
+    "1": [{"EMPRESA": "1", "CODIGO": "77", "TPEM": "OR", "DATAE": "08/03/2025", "NOMEFOR": "CONSTRUTORA SUL",
+           "CPFFORMATADO": "11.111.111/0001-11", "EMPENHADO": "90.000,00", "PRODU": ""}],
+    "2": [{"EMPRESA": "2", "CODIGO": "501", "TPEM": "GL", "DATAE": "05/03/2025", "NOMEFOR": "PAVIMENTA MS LTDA",
+           "CPFFORMATADO": "12.345.678/0001-90", "EMPENHADO": "200.000,00", "PRODU": ""},
+          {"EMPRESA": "2", "CODIGO": "502", "TPEM": "OR", "DATAE": "06/04/2025", "NOMEFOR": "PAVIMENTA MS LTDA",
+           "CPFFORMATADO": "12.345.678/0001-90", "EMPENHADO": "15.000,00", "PRODU": ""},
+          {"EMPRESA": "2", "CODIGO": "503", "TPEM": "OR", "DATAE": "09/03/2025", "NOMEFOR": "CONSTRUTORA SUL",
+           "CPFFORMATADO": "11.111.111/0001-11", "EMPENHADO": "5.000,00", "PRODU": ""}],
+}
+# chave = (Empresa, nº empenho). 501 cita o CODIGO do contrato; 77 cita o CONTRATONUM.
+SCPI_DETALHES = {("2", "501"): {"NUMCONTRATO": "0021/25", "HISTORICO": "1A MEDICAO DO RECAPEAMENTO", "NOMEEMPRESA": "Prefeitura Municipal de Teste"},
+                 ("2", "502"): {"NUMCONTRATO": "0", "HISTORICO": "REAJUSTE"},
+                 ("1", "77"): {"NUMCONTRATO": "000001", "HISTORICO": "1A MEDICAO REFORMA DA CAMARA"},
+                 ("2", "503"): {"NUMCONTRATO": "", "HISTORICO": "MATERIAL DE LIMPEZA"}}
+ERRO500 = object()
 
 
 def _scpi_json(u, q):
@@ -71,13 +82,19 @@ def _scpi_json(u, q):
         return []
     if q.get("ConectarExercicio") != ["2025"]:
         return []
+    g = lambda k: (q.get(k) or [""])[0]  # noqa: E731
     if "LicitacoesEContratos" in u.path and lst == "Contratos":
-        return SCPI_CONTRATOS
+        return SCPI_CONTRATOS if g("MostraDadosConsolidado") == "True" else []
     if "Despesas" in u.path and lst == "DespesasGerais":
-        return SCPI_DESPESAS
+        if g("MostraDadosConsolidado") == "True":
+            return ERRO500
+        emp, m1, m2 = g("Empresa"), int(g("MesInicialPeriodo") or 1), int(g("MesFinalPeriodo") or 12)
+        if emp == "2" and (m1, m2) == (1, 12):
+            return ERRO500
+        return [d for d in SCPI_DESPESAS.get(emp, []) if m1 <= int(d["DATAE"][3:5]) <= m2]
     if "Despesas" in u.path and lst == "DetalhesEmpenhoPorNumeroEmpenho":
-        n = (q.get("intNumeroEmpenho") or [""])[0]
-        return [dict(CODIGO=n, **SCPI_DETALHES[n])] if n in SCPI_DETALHES else []
+        k = (g("Empresa"), g("intNumeroEmpenho"))
+        return [dict(CODIGO=k[1], **SCPI_DETALHES[k])] if k in SCPI_DETALHES else []
     return None
 
 
@@ -124,6 +141,8 @@ class Handler(BaseHTTPRequestHandler):
         if u.path.startswith("/scpi/"):
             if "VersaoJson" in u.path:
                 dados = _scpi_json(u, q)
+                if dados is ERRO500:
+                    return self._send(ERRO_ASPNET, code=500)
                 if dados is not None:
                     return self._send(json.dumps(dados), "application/json; charset=utf-8")
                 return self._send("não encontrado", code=404)
@@ -236,21 +255,27 @@ class TestMotor(unittest.TestCase):
                          self.cfg["termos_exclusao"]).executar()
         logs = [e["msg"] for e in eventos if e["tipo"] == "log"]
         nums = {r["Nº Contrato"]: r for r in res.principais}
-        self.assertEqual(set(nums), {"21/2025", "23/2025"}, logs)   # 23 entra pelo TIPOCOOBRA
-        r21, r23 = nums["21/2025"], nums["23/2025"]
+        self.assertEqual(set(nums), {"0021/25", "0003/25"}, logs)
+        r21, cam = nums["0021/25"], nums["0003/25"]
+        self.assertEqual(r21["Entidade"], "Prefeitura Municipal de Teste")
+        self.assertEqual(cam["Entidade"], "Câmara Municipal de Teste")
         self.assertEqual(r21["CNPJ/CPF"], "12.345.678/0001-90")
-        self.assertEqual(r21["Valor"], "850.000,00")
+        self.assertEqual(r21["Data"], "01/02/2025")
         self.assertEqual(r21["Vigência"], "31/12/2025")
-        self.assertEqual(r21["Empenho"], "501; 502")
+        self.assertIn("CONFORME PROJETO", r21["Objeto"])          # usa OBJETO_COMPLETO
+        self.assertEqual(r21["Empenho"], "501; 502")             # 501 pelo nº; 502 pelo fornecedor
         self.assertIn("Nº do contrato informado no registro", r21["Critério de Vínculo"])
         self.assertIn("intNumeroEmpenho=501", r21["Link Empenho"])
-        self.assertIn("ConectarExercicio=2025", r21["Link Empenho"])
+        self.assertIn("Empresa=2", r21["Link Empenho"])           # entidade do próprio empenho
         self.assertIn("Listagem=Contratos", r21["Link Contrato"])
-        self.assertIn("Ctrl+F e procure \"21/2025\"", r21["Observações"])
-        self.assertEqual(r23["Empenho"], "503")
-        self.assertEqual(r23["Critério de Vínculo"], "Nº do contrato informado no registro")
+        self.assertIn('Ctrl+F e procure "0021/25"', r21["Observações"])
+        # Câmara: vínculo pelo CONTRATONUM; o 503 (mesmo fornecedor, outra entidade) não entra
+        self.assertEqual(cam["Empenho"], "77", logs)
+        self.assertEqual(cam["Critério de Vínculo"], "Nº do contrato informado no registro")
+        self.assertIn("Empresa=1", cam["Link Empenho"])
         det = {e["Número"]: e for e in res.empenhos}
         self.assertEqual(det["501"]["Histórico/Objeto"], "1A MEDICAO DO RECAPEAMENTO")
+        self.assertTrue(any("mês a mês" in l for l in logs), logs)
 
     def test_verificador_links(self):
         from scrapers.links import VerificadorLinks

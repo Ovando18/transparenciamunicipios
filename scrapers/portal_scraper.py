@@ -65,42 +65,114 @@ class PortalScraper:
         return [], ""
 
     # --------------------------------------------------------------- rotas
-    def _formatar(self, s: str, ano: int) -> str:
+    def _formatar(self, s: str, ano: int, extra: dict | None = None) -> str:
         valores = {
             "ano": ano, "empresa": self.op.get("empresa", self.perfil.get("empresa_padrao", "1")),
             "data_ini": f"01/01/{ano}", "data_fim": f"31/12/{ano}",
             "data_ini_iso": f"{ano}-01-01", "data_fim_iso": f"{ano}-12-31",
+            "mes_ini": "01", "mes_fim": "12", "dia_fim": "31",
         }
+        valores.update(extra or {})
         try:
             return s.format(**valores)
         except (KeyError, IndexError, ValueError):
             return s
 
-    def _url_rota(self, rota: dict, ano: int) -> str:
-        cam = self._formatar(rota.get("caminho", ""), ano)
+    def _url_rota(self, rota: dict, ano: int, extra: dict | None = None) -> str:
+        cam = self._formatar(rota.get("caminho", ""), ano, extra)
         return cam if cam.startswith("http") else urljoin(self.raiz, cam)
 
     def _executar_rota(self, rota: dict, tipo: str, ano: int) -> tuple[list[Documento], str]:
-        url = self._url_rota(rota, ano)
-        if rota.get("antes"):
+        if rota.get("formato", "html") != "json":
+            url = self._url_rota(rota, ano)
+            docs = self._coletar_html(url, tipo, ano)
+            self.log(f"    · [{ROTULO[tipo]} {ano}] {self._curto(url)} (HTML) → {len(docs)} registro(s)")
+            return docs, url
+        # Rotas JSON podem ser repetidas para cada entidade (Prefeitura, Câmara, Fundos...):
+        # "por_empresa": [1, 2, ...]. O código de cada uma vem da opção do município ou da lista.
+        empresas = [self.op["empresa"]] if self.op.get("empresa") else [str(e) for e in rota.get("por_empresa", [])]
+        if not empresas:
+            docs, url, _ = self._json_rota(rota, tipo, ano, {})
+            return docs, url
+        todos: list[Documento] = []
+        url_ok = ""
+        vazias = 0
+        vistos: set = set()
+        for emp in empresas:
+            docs, url, status = self._json_rota(rota, tipo, ano, {"empresa": emp})
+            if status >= 500 and rota.get("dividir_por_mes"):
+                docs = self._json_por_mes(rota, tipo, ano, emp)
+            novos = []
+            for d in docs:
+                k = (d.numero, d.extras.get("tipo_empenho", ""), d.data, d.fornecedor, d.valor, d.objeto[:60])
+                if k not in vistos:
+                    vistos.add(k)
+                    novos.append(d)
+            docs = novos
+            if docs:
+                vazias = 0
+                todos.extend(docs)
+                url_ok = url_ok or url
+            elif status < 400:
+                vazias += 1   # resposta válida porém vazia: provavelmente não há mais entidades
+                if vazias >= int(rota.get("parar_apos_vazias", 2)) and todos:
+                    break
+        return todos, url_ok
+
+    def _json_por_mes(self, rota: dict, tipo: str, ano: int, emp: str) -> list[Documento]:
+        """Fallback para portais que dão erro 500 ao listar o ano inteiro de uma vez."""
+        hoje = time.localtime()
+        ultimo = hoje.tm_mon if ano == hoje.tm_year else 12
+        self.log(f"    · [{ROTULO[tipo]} {ano}] entidade {emp}: ano inteiro falhou; tentando mês a mês (1–{ultimo})")
+        docs: list[Documento] = []
+        falhas = 0
+        for mes in range(1, ultimo + 1):
+            dia_fim = (31, 29 if ano % 4 == 0 else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)[mes - 1]
+            extra = {"empresa": emp, "mes_ini": f"{mes:02d}", "mes_fim": f"{mes:02d}", "dia_fim": f"{dia_fim:02d}"}
+            d, _, status = self._json_rota(rota, tipo, ano, extra, antes=(mes == 1))
+            docs.extend(d)
+            falhas = falhas + 1 if status >= 400 else 0
+            if falhas >= 2 and not docs:
+                break
+        return docs
+
+    @staticmethod
+    def _curto(url: str) -> str:
+        u = urlsplit(url)
+        return u.path.rstrip("/").rsplit("/", 1)[-1] + "?" + u.query[:70]
+
+    def _json_rota(self, rota: dict, tipo: str, ano: int, extra: dict, antes: bool = True) -> tuple[list[Documento], str, int]:
+        url = self._url_rota(rota, ano, extra)
+        if rota.get("antes") and antes:
             # ex.: SCPI "DefineExercicio" — fixa o exercício na sessão antes da listagem
             try:
-                self.http.get(self._url_rota({"caminho": rota["antes"]}, ano))
+                self.http.get(self._url_rota({"caminho": rota["antes"]}, ano, extra))
             except Exception as e:  # noqa: BLE001
                 if e.__class__.__name__ == "Cancelado":
                     raise
-        curto = urlsplit(url).path.rsplit("/", 2)[-2] + "?" + (urlsplit(url).query[:70])
-        if rota.get("formato", "html") == "json":
-            kw = {"timeout": (self.http.timeout[0], float(rota["timeout"]))} if rota.get("timeout") else {}
-            inicio = time.time()
+        kw = {"timeout": (self.http.timeout[0], float(rota["timeout"]))} if rota.get("timeout") else {}
+        inicio = time.time()
+        try:
             r = self.http.get(url, **kw)
-            docs = self._docs_de_json(r.text, tipo, url, ano) if r.status_code < 400 else []
-            self.log(f"    · [{ROTULO[tipo]} {ano}] {curto} → HTTP {r.status_code}, {len(r.content) / 1024:.0f} KB, "
-                     f"{time.time() - inicio:.0f}s, {len(docs)} registro(s){self._ultimo_diag}")
-            return docs, url
-        docs = self._coletar_html(url, tipo, ano)
-        self.log(f"    · [{ROTULO[tipo]} {ano}] {curto} (HTML) → {len(docs)} registro(s)")
-        return docs, url
+        except Exception as e:  # noqa: BLE001
+            if e.__class__.__name__ == "Cancelado":
+                raise
+            self.log(f"    · [{ROTULO[tipo]} {ano}] {self._curto(url)} → falhou ({e.__class__.__name__}, {time.time() - inicio:.0f}s)")
+            return [], url, 599
+        self._ultimo_diag = ""
+        if r.status_code < 400:
+            docs = self._docs_de_json(r.text, tipo, url, ano)
+            for d in docs:   # o detalhe do empenho precisa do código da entidade consultada
+                if extra.get("empresa") and not d.extras.get("empresa"):
+                    d.extras["empresa"] = str(extra["empresa"])
+        else:
+            docs = []
+            m = re.search(r"<title>(.*?)</title>", r.text or "", re.S | re.I)
+            if m:
+                self._ultimo_diag = f" ({' '.join(m.group(1).split())[:90]})"
+        self.log(f"    · [{ROTULO[tipo]} {ano}] {self._curto(url)} → HTTP {r.status_code}, {len(r.content) / 1024:.0f} KB, "
+                 f"{time.time() - inicio:.0f}s, {len(docs)} registro(s){self._ultimo_diag}")
+        return docs, url, r.status_code
 
     # ------------------------------------------------------------- JSON
     def _docs_de_json(self, conteudo: str, tipo: str, url: str, ano: int) -> list[Documento]:
@@ -268,9 +340,14 @@ class PortalScraper:
         doc.valor = v("valor")
         doc.vigencia = v("vigencia")
         doc.contrato_ref = v("contrato_ref")
+        doc.data = re.sub(r"\s+00:00(:00)?$", "", doc.data)
+        doc.vigencia = re.sub(r"\s+00:00(:00)?$", "", doc.vigencia)
         doc.extras["historico"] = v("historico")
         doc.extras["tipo_obra"] = v("tipo_obra")
         doc.extras["tipo_empenho"] = v("tipo_empenho")
+        doc.extras["numero_alt"] = v("numero_alt")
+        doc.extras["entidade"] = v("entidade")
+        doc.extras["empresa"] = v("empresa")
         doc.extras["linha"] = " | ".join(f"{c}: {x}" for c, x in zip(cab, vals) if x)
         if not doc.cnpj:
             m = RE_CNPJ.search(doc.fornecedor) or RE_CNPJ.search(" ".join(vals))
@@ -296,7 +373,8 @@ class PortalScraper:
         num = re.sub(r"\D", "", doc.numero.split("/")[0]) or doc.numero
         valores = {
             "ano": doc.ano, "numero": num, "tipo_empenho": doc.extras.get("tipo_empenho") or "OR",
-            "empresa": self.op.get("empresa", self.perfil.get("empresa_padrao", "1")),
+            "empresa": re.sub(r"\D", "", doc.extras.get("empresa", "")) or
+                       self.op.get("empresa", self.perfil.get("empresa_padrao", "1")),
         }
         try:
             cam = modelo.format(**valores)
@@ -330,6 +408,9 @@ class PortalScraper:
         if hist:
             doc.extras["historico"] = hist
             doc.objeto = doc.objeto or hist
+        ent = campo("entidade")
+        if ent and not doc.extras.get("entidade"):
+            doc.extras["entidade"] = ent
         doc.link = url
         doc.extras["detalhado"] = True
         return True

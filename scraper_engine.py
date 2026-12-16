@@ -22,13 +22,13 @@ from scrapers.links import VerificadorLinks
 Emissor = Callable[[dict], None]
 
 COLUNAS_PRINCIPAIS = [
-    "Município", "Área", "Responsável Área", "Ano", "Nº Contrato", "Data", "Contratado", "CNPJ/CPF",
+    "Município", "Entidade", "Área", "Responsável Área", "Ano", "Nº Contrato", "Data", "Contratado", "CNPJ/CPF",
     "Objeto", "Valor", "Vigência", "Termos Encontrados", "Link Contrato",
     "Ordem de Serviço", "Link Ordem de Serviço", "Empenho", "Valor Empenhado", "Link Empenho",
     "Critério de Vínculo", "Observações", "URL Portal Base", "Perfil do Portal",
 ]
 COLUNAS_DETALHE = [
-    "Município", "Área", "Tipo", "Nº Contrato Vinculado", "Número", "Data", "Fornecedor", "CNPJ/CPF",
+    "Município", "Entidade", "Área", "Tipo", "Nº Contrato Vinculado", "Número", "Data", "Fornecedor", "CNPJ/CPF",
     "Valor", "Histórico/Objeto", "Termos Encontrados", "Link", "Critério de Vínculo", "URL Portal Base",
 ]
 COLUNAS_OCORRENCIAS = ["Município", "Área", "Situação", "Mensagem", "URL Portal Base"]
@@ -77,13 +77,36 @@ def _ano_int(s: str) -> int:
     return int(m.group(0)) if m else 0
 
 
+def _completar_entidades(docs: list[Documento]) -> None:
+    """Empenhos da listagem trazem só o código da entidade (EMPRESA); o nome aparece no
+    detalhe de alguns. Usa os que têm os dois para preencher os demais do mesmo código."""
+    nomes: dict[str, str] = {}
+    for d in docs:
+        if d.extras.get("empresa") and d.extras.get("entidade"):
+            nomes.setdefault(d.extras["empresa"], d.extras["entidade"])
+    for d in docs:
+        if not d.extras.get("entidade") and d.extras.get("empresa") in nomes:
+            d.extras["entidade"] = nomes[d.extras["empresa"]]
+
+
 def vincular(contratos: list[Documento], docs: list[Documento], por_fornecedor: bool = True) -> dict[int, list[tuple[Documento, str]]]:
     idx_num: dict[str, list[int]] = {}
+    idx_alt: dict[str, list[int]] = {}   # 2º número do contrato (ex.: SCPI CONTRATONUM)
     for i, c in enumerate(contratos):
-        k = chave_numero(c.numero, c.ano)
-        if k:
-            idx_num.setdefault(k, []).append(i)
-            idx_num.setdefault(k.split("/")[0] + "/*", []).append(i)
+        for idx, num in ((idx_num, c.numero), (idx_alt, c.extras.get("numero_alt", ""))):
+            k = chave_numero(num, c.ano)
+            if k:
+                idx.setdefault(k, []).append(i)
+                idx.setdefault(k.split("/")[0] + "/*", []).append(i)
+
+    def mesma_entidade(i: int, d: Documento) -> bool:
+        a, b = normalizar(contratos[i].extras.get("entidade", "")), normalizar(d.extras.get("entidade", ""))
+        return not a or not b or a == b
+
+    def buscar(idx: dict, ref: str, d: Documento) -> list[int]:
+        k = chave_numero(ref, d.ano)
+        achados = idx.get(k, []) or (idx.get(k.split("/")[0] + "/*", []) if "/" not in ref else [])
+        return [i for i in achados if mesma_entidade(i, d)]
 
     res: dict[int, list[tuple[Documento, str]]] = {}
     sem_vinculo: list[Documento] = []
@@ -91,15 +114,14 @@ def vincular(contratos: list[Documento], docs: list[Documento], por_fornecedor: 
         alvo: list[int] = []
         crit = ""
         if d.contrato_ref:
-            k = chave_numero(d.contrato_ref, d.ano)
-            alvo = idx_num.get(k, []) or (idx_num.get(k.split("/")[0] + "/*", []) if "/" not in d.contrato_ref else [])
+            alvo = buscar(idx_num, d.contrato_ref, d) or buscar(idx_alt, d.contrato_ref, d)
             crit = "Nº do contrato informado no registro"
         if not alvo:
             n = normalizar(" ".join([d.extras.get("historico", ""), d.objeto]))
             for m in RE_CONTRATO_CITADO.finditer(n):
                 k = chave_numero(f"{m.group(1)}/{m.group(2)}")
                 if k in idx_num:
-                    alvo = idx_num[k]
+                    alvo = [i for i in idx_num[k] if mesma_entidade(i, d)]
                     crit = "Nº do contrato citado no histórico"
                     break
         if alvo:
@@ -126,6 +148,7 @@ def vincular(contratos: list[Documento], docs: list[Documento], por_fornecedor: 
                 cands, base = por_nome[nome], "Mesmo fornecedor (nome)"
             ano_d = _ano_int(d.data) or _ano_int(d.ano)
             cands = [i for i in cands if not ano_d or not _ano_int(contratos[i].ano) or ano_d >= _ano_int(contratos[i].ano)]
+            cands = [i for i in cands if mesma_entidade(i, d)]
             for i in cands:
                 crit = base + (" — conferir: fornecedor com vários contratos" if len(cands) > 1 else "")
                 res.setdefault(i, []).append((d, crit))
@@ -280,6 +303,7 @@ class MotorBusca:
         if todos_emp and contratos and hasattr(sc, "detalhar"):
             self._detalhar_empenhos(sc, contratos, todos_emp, m, log)
         por_forn = bool(self.cfg.get("coleta", {}).get("vinculo_por_fornecedor", True))
+        _completar_entidades(todos_emp)
         v_os = vincular(contratos, todos_os, por_forn)
         v_emp = vincular(contratos, todos_emp, por_forn)
 
@@ -314,7 +338,8 @@ class MotorBusca:
                 obs.append(f"{len(oss)} OS vinculadas (ver aba Ordens de Serviço).")
             criterios = sorted({cr for _, cr in oss + emps})
             principais.append({
-                "Município": m.nome, "Área": m.area, "Responsável Área": m.responsavel, "Ano": c.ano,
+                "Município": m.nome, "Entidade": c.extras.get("entidade", ""), "Área": m.area,
+                "Responsável Área": m.responsavel, "Ano": c.ano,
                 "Nº Contrato": c.numero, "Data": c.data, "Contratado": c.fornecedor, "CNPJ/CPF": c.cnpj,
                 "Objeto": c.objeto, "Valor": c.valor, "Vigência": c.vigencia, "Termos Encontrados": ", ".join(termos),
                 "Link Contrato": link_c,
@@ -431,7 +456,8 @@ class MotorBusca:
         link, obs = cls._link(verif, [(d.link, ""), (d.origem, "Link direto não abre fora do portal; substituído pela listagem."),
                                      (m.url, "Substituído pela página inicial do portal.")], m)
         return {
-            "Município": m.nome, "Área": m.area, "Tipo": tipo, "Nº Contrato Vinculado": contrato,
+            "Município": m.nome, "Entidade": d.extras.get("entidade", ""), "Área": m.area, "Tipo": tipo,
+            "Nº Contrato Vinculado": contrato,
             "Número": d.numero, "Data": d.data, "Fornecedor": d.fornecedor, "CNPJ/CPF": d.cnpj, "Valor": d.valor,
             "Histórico/Objeto": d.objeto or d.extras.get("historico", ""), "Termos Encontrados": termos,
             "Link": link, "Critério de Vínculo": crit + (f" | {obs}" if obs else ""), "URL Portal Base": m.url,
