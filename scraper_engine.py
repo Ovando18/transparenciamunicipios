@@ -17,6 +17,7 @@ from typing import Callable
 from municipalities_data import Municipio, normalizar
 from scrapers import Cancelado, Documento, Http, criar_scraper
 from scrapers.base import chave_numero, so_digitos
+from scrapers.links import VerificadorLinks
 
 Emissor = Callable[[dict], None]
 
@@ -282,15 +283,26 @@ class MotorBusca:
 
         principais, det_os, det_emp = [], [], []
         vinculados_emp = set()
+        col = self.cfg.get("coleta", {})
+        verif = None
+        if col.get("validar_links", True) and contratos_rel:
+            self._status(m, "Verificando links…", perfil=perfil)
+            verif = VerificadorLinks(self.cfg.get("rede", {}), log, self.cancel, int(col.get("max_validacoes_link_por_municipio", 80)))
+        lk = lambda cands: self._link(verif, cands, m)  # noqa: E731
         for i, (c, termos) in enumerate(contratos_rel):
             oss, emps = v_os.get(i, []), v_emp.get(i, [])
             obs = []
-            link_c = c.link
-            if not link_c and (c.origem or urls_list["contratos"]):
-                link_c = c.origem or urls_list["contratos"]
-                obs.append("Link do contrato aponta para a listagem (portal sem link direto).")
-            link_os = next((d.link for d, _ in oss if d.link), "") or (oss[0][0].origem if oss else "")
-            link_emp = next((d.link for d, _ in emps if d.link), "") or (emps[0][0].origem if emps else "")
+            num = c.numero or "s/nº"
+            if c.link:
+                link_c, o = lk([(c.link, ""), (c.origem or urls_list["contratos"], f"Link direto do contrato não abre fora da navegação do portal (erro do servidor); substituído pela listagem de contratos — localize o nº {num}."), (m.url, "Links do contrato não abrem fora da navegação; substituído pela página inicial do portal.")])
+            else:
+                link_c, o = lk([(c.origem or urls_list["contratos"], ""), (m.url, "Listagem de contratos não abre fora da navegação; substituído pela página inicial do portal.")])
+                o = o or f"Portal sem link direto do contrato: o link abre a listagem de contratos — localize o nº {num}."
+            obs.append(o)
+            link_os, o = self._link_doc(verif, oss, m, "OS")
+            obs.append(o)
+            link_emp, o = self._link_doc(verif, emps, m, "empenho")
+            obs.append(o)
             if len(emps) > 1:
                 obs.append(f"{len(emps)} empenhos vinculados (ver aba Empenhos).")
             if len(oss) > 1:
@@ -307,13 +319,13 @@ class MotorBusca:
                 "Valor Empenhado": "; ".join(d.valor for d, _ in emps if d.valor),
                 "Link Empenho": link_emp,
                 "Critério de Vínculo": " | ".join(criterios),
-                "Observações": " ".join(obs), "URL Portal Base": m.url, "Perfil do Portal": perfil,
+                "Observações": " ".join(x for x in obs if x), "URL Portal Base": m.url, "Perfil do Portal": perfil,
             })
             for d, cr in oss:
-                det_os.append(self._linha_det(m, "Ordem de Serviço", c.numero, d, cr, termos=""))
+                det_os.append(self._linha_det(m, "Ordem de Serviço", c.numero, d, cr, "", verif))
             for d, cr in emps:
                 vinculados_emp.add(id(d))
-                det_emp.append(self._linha_det(m, "Empenho", c.numero, d, cr, termos=""))
+                det_emp.append(self._linha_det(m, "Empenho", c.numero, d, cr, "", verif))
 
         # empenhos temáticos sem contrato localizado (ex.: dispensas, contratos não publicados)
         for d in todos_emp:
@@ -321,7 +333,7 @@ class MotorBusca:
                 continue
             t = self.filtro.termos(d.texto_busca())
             if t:
-                det_emp.append(self._linha_det(m, "Empenho", "", d, "Sem contrato localizado (filtro temático)", ", ".join(t)))
+                det_emp.append(self._linha_det(m, "Empenho", "", d, "Sem contrato localizado (filtro temático)", ", ".join(t), verif))
 
         with self._lock:
             self.resultado.principais.extend(principais)
@@ -359,10 +371,31 @@ class MotorBusca:
         return saida
 
     @staticmethod
-    def _linha_det(m: Municipio, tipo: str, contrato: str, d: Documento, crit: str, termos: str) -> dict:
+    def _link(verif: VerificadorLinks | None, cands: list[tuple[str, str]], m: Municipio) -> tuple[str, str]:
+        cands = [(u, o) for u, o in cands if u]
+        if not cands:
+            return "", ""
+        if verif is None:
+            return cands[0][0], ""
+        return verif.escolher(cands)
+
+    def _link_doc(self, verif, docs: list[tuple[Documento, str]], m: Municipio, rotulo: str) -> tuple[str, str]:
+        if not docs:
+            return "", ""
+        d = next((d for d, _ in docs if d.link), docs[0][0])
+        n = d.numero or "s/nº"
+        cands = [(d.link, ""), (d.origem, f"Link direto do {rotulo} não abre fora da navegação do portal; substituído pela listagem — localize o nº {n}."),
+                 (m.url, f"Links do {rotulo} não abrem fora da navegação; substituído pela página inicial do portal.")]
+        return self._link(verif, cands, m)
+
+    @classmethod
+    def _linha_det(cls, m: Municipio, tipo: str, contrato: str, d: Documento, crit: str, termos: str,
+                   verif: VerificadorLinks | None = None) -> dict:
+        link, obs = cls._link(verif, [(d.link, ""), (d.origem, "Link direto não abre fora do portal; substituído pela listagem."),
+                                     (m.url, "Substituído pela página inicial do portal.")], m)
         return {
             "Município": m.nome, "Área": m.area, "Tipo": tipo, "Nº Contrato Vinculado": contrato,
             "Número": d.numero, "Data": d.data, "Fornecedor": d.fornecedor, "CNPJ/CPF": d.cnpj, "Valor": d.valor,
             "Histórico/Objeto": d.objeto or d.extras.get("historico", ""), "Termos Encontrados": termos,
-            "Link": d.link or d.origem, "Critério de Vínculo": crit, "URL Portal Base": m.url,
+            "Link": link, "Critério de Vínculo": crit + (f" | {obs}" if obs else ""), "URL Portal Base": m.url,
         }

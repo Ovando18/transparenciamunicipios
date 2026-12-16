@@ -34,7 +34,7 @@ CINZA = "#6B7785"
 
 MARCADO, DESMARCADO = "☑", "☐"
 COLS_TELA = ["Município", "Área", "Nº Contrato", "Contratado", "Objeto", "Valor",
-             "Ordem de Serviço", "Empenho", "Link Contrato", "Link Ordem de Serviço", "Link Empenho"]
+             "Ordem de Serviço", "Empenho", "Link Contrato", "Link Ordem de Serviço", "Link Empenho", "Observações"]
 
 
 class App(tk.Tk):
@@ -384,7 +384,7 @@ class App(tk.Tk):
         ttk.Checkbutton(topo, text="Só com OS/Empenho", variable=self.var_so_vinc,
                         command=self._renderizar_resultados).pack(side="left", padx=6)
         larg = {"Município": 130, "Área": 45, "Nº Contrato": 90, "Contratado": 200, "Objeto": 360, "Valor": 100,
-                "Ordem de Serviço": 110, "Empenho": 110, "Link Contrato": 220, "Link Ordem de Serviço": 200, "Link Empenho": 200}
+                "Ordem de Serviço": 110, "Empenho": 110, "Link Contrato": 220, "Link Ordem de Serviço": 200, "Link Empenho": 200, "Observações": 420}
         fr, self.tv_res = self._tree(f, COLS_TELA, larg)
         fr.pack(fill="both", expand=True, pady=6)
         self.tv_res.bind("<Double-1>", self._abrir_link_resultado)

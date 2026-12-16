@@ -60,6 +60,10 @@ def _form(conteudo: str) -> str:
             f"{conteudo}</form></body></html>")
 
 
+ERRO_ASPNET = ("<html><body><h1>Erro de Servidor no Aplicativo '/Transparencia'.</h1>"
+               "<h2><i>Erro no tempo de execução</i></h2></body></html>")
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -68,6 +72,8 @@ class Handler(BaseHTTPRequestHandler):
         b = body.encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", ctype)
+        if "lnkContratos" in self.path:
+            self.send_header("Set-Cookie", "ASP.NET_SessionId=abc; path=/")
         self.send_header("Content-Length", str(len(b)))
         self.end_headers()
         self.wfile.write(b)
@@ -75,6 +81,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlsplit(self.path)
         q = parse_qs(u.query)
+        if u.path.endswith("DetalheContrato.aspx"):
+            # como nos portais SCPI: detalhe só funciona com a sessão criada pela listagem
+            if "ASP.NET_SessionId=abc" in (self.headers.get("Cookie") or ""):
+                return self._send("<html><h1>Contrato</h1></html>")
+            return self._send(ERRO_ASPNET, code=500)
+        if u.path.endswith(("/emp", "os.aspx")):
+            return self._send("<html><h1>Detalhe</h1></html>")
         if u.path.endswith("/transparencia/") or u.path.endswith("Default.aspx") and not q:
             return self._send("<html><title>Portal da Transparência - Fiorilli SCPI</title><body>"
                               "<a href='Default.aspx?AcessoIndividual=lnkContratos'>Contratos</a>"
@@ -140,7 +153,9 @@ class TestMotor(unittest.TestCase):
         alfa = nums["012/2025"]
         self.assertEqual(alfa["Empenho"], "1001")
         self.assertIn("citado no histórico", alfa["Critério de Vínculo"])
-        self.assertTrue(alfa["Link Contrato"].endswith("DetalheContrato.aspx?id=012"))
+        # o detalhe do contrato dá erro ASP.NET sem sessão -> trocado pela listagem, com observação
+        self.assertTrue(alfa["Link Contrato"].endswith("Default.aspx?AcessoIndividual=lnkContratos"), alfa["Link Contrato"])
+        self.assertIn("localize o nº 012/2025", alfa["Observações"])
         self.assertTrue(alfa["Link Empenho"].endswith("/transparencia/emp?id=1001"))
         eng = nums["014/2025"]
         self.assertEqual(eng["Ordem de Serviço"], "7/2025")
@@ -163,6 +178,14 @@ class TestMotor(unittest.TestCase):
             celula = ws.cell(row=2, column=cab.index("Link Contrato") + 1)
             self.assertIsNotNone(celula.hyperlink)
             self.assertEqual(ws.freeze_panes, "C2")
+
+    def test_verificador_links(self):
+        from scrapers.links import VerificadorLinks
+        v = VerificadorLinks(self.cfg["rede"], lambda s: None)
+        self.assertFalse(v.abre(self.url + "DetalheContrato.aspx?id=012"))
+        self.assertTrue(v.abre(self.url + "emp?id=1"))
+        url, obs = v.escolher([(self.url + "DetalheContrato.aspx?id=1", ""), (self.url, "trocado")])
+        self.assertEqual((url, obs), (self.url, "trocado"))
 
     def test_inspector(self):
         rel = inspecionar_html(_form(_contratos_pagina(1)), self.url, self.cfg)

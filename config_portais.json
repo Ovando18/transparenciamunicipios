@@ -14,7 +14,9 @@
     "municipios_em_paralelo": 4,
     "max_paginas_por_listagem": 30,
     "max_links_descoberta": 4,
-    "vinculo_por_fornecedor": true
+    "vinculo_por_fornecedor": true,
+    "validar_links": true,
+    "max_validacoes_link_por_municipio": 80
   },
   "palavras_chave": [
     "obra",
