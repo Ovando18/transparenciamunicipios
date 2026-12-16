@@ -82,11 +82,45 @@ def inspecionar_html(html: str, url: str, cfg: dict) -> str:
     return "\n".join(L)
 
 
+def _testar_rotas(url: str, cfg: dict, http: Http) -> str:
+    """Executa as rotas JSON do perfil detectado e informa quantos registros/campos vieram."""
+    import datetime as dt
+    from urllib.parse import urljoin
+
+    from .base import carregar_json, listas_de_dicts, raiz_portal
+    L = ["\n=== TESTE DAS ROTAS DE DADOS (API) ==="]
+    raiz = raiz_portal(url)
+    ano = dt.date.today().year
+    for nome, perfil in cfg.get("perfis", {}).items():
+        for tipo, rotas in perfil.get("rotas", {}).items():
+            for rota in rotas:
+                if rota.get("formato") != "json":
+                    continue
+                for a in (ano, ano - 1):
+                    vals = {"ano": a, "empresa": perfil.get("empresa_padrao", "1")}
+                    try:
+                        if rota.get("antes"):
+                            http.get(urljoin(raiz, rota["antes"].format(**vals)))
+                        u = urljoin(raiz, rota["caminho"].format(**vals))
+                        resp = http.get(u)
+                        dados = carregar_json(resp.text)
+                        listas = listas_de_dicts(dados) if dados is not None else []
+                        n = max((len(x) for x in listas), default=0)
+                        chaves = list(listas[0][0].keys())[:25] if listas else []
+                        L.append(f"  [{nome}/{tipo} {a}] HTTP {resp.status_code} — {n} registro(s)")
+                        if chaves:
+                            L.append(f"      campos: {chaves}")
+                    except Exception as e:  # noqa: BLE001
+                        L.append(f"  [{nome}/{tipo} {a}] falhou: {e.__class__.__name__}: {str(e)[:120]}")
+    return "\n".join(L)
+
+
 def inspecionar_url(url: str, cfg: dict, log: LogFn, pasta_saida: str | None = None) -> str:
     http = Http(cfg.get("rede", {}), log)
     r = http.get(url)
     rel = [f"HTTP {r.status_code} — URL final: {r.url}", f"Content-Type: {r.headers.get('Content-Type', '-')}", ""]
     rel.append(inspecionar_html(r.text, r.url, cfg))
+    rel.append(_testar_rotas(url, cfg, http))
     if pasta_saida:
         base = os.path.join(pasta_saida, time.strftime("inspecao_%Y%m%d_%H%M%S"))
         with open(base + ".html", "w", encoding="utf-8") as f:

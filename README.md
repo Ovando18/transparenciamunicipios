@@ -111,6 +111,24 @@ mostra o perfil detectado, os campos do formulário, os botões, os links de Con
 mapeamento de colunas sugerido, e diz o que incluir no JSON. Se o conteúdo vier por AJAX, abra no navegador
 F12 → Rede → XHR, copie a URL da requisição JSON e cadastre-a como rota `"formato": "json"`.
 
+## Portais SCPI (Fiorilli): como os dados são lidos
+
+A maioria dos municípios da lista usa o SCPI. O robô lê a API pública **Dados Abertos** desse sistema (o botão
+"API {ARQ}" do portal), com as rotas e campos documentados pela Fiorilli:
+
+- **Contratos:** `VersaoJson/LicitacoesEContratos/?ConectarExercicio={ano}&Listagem=Contratos&Exercicio={ano}`.
+  Campos: `NUMERO`, `FORNECEDOR`, `INSMF` (CNPJ), `OBJETO`, `VALCON`, `VIGENI`/`VIGENF`, `TIPOCOOBRA`.
+- **Empenhos:** `VersaoJson/Despesas/?ConectarExercicio={ano}&Listagem=DespesasGerais`. Campos: `CODIGO`, `TPEM`,
+  `NOMEFOR`, `CPFFORMATADO`, `EMPENHADO`, `DATAE`.
+- **Detalhe do empenho:** `Listagem=DetalhesEmpenhoPorNumeroEmpenho` traz `NUMCONTRATO` e `HISTORICO`. O robô
+  consulta o detalhe dos empenhos do mesmo fornecedor ou do mesmo tema e vincula pelo número do contrato informado
+  pelo próprio portal. Esse detalhe também é o **Link Empenho**, que abre sem sessão.
+- **Link Contrato:** o SCPI não tem página pública própria para cada contrato, e as telas HTML do portal só abrem
+  dentro da navegação (fora dela aparece "Erro de Servidor no Aplicativo"). Por isso o link abre os contratos do
+  exercício em formato Dados Abertos, e a coluna Observações indica o número a procurar (Ctrl+F).
+
+A aba **Diagnóstico** testa essas rotas e mostra quantos registros e quais campos vieram de cada portal.
+
 ## Observações importantes
 
 - A maior parte das URLs segue o padrão **SCPI** (portas 8079/5656, `rcmsuporte`). As rotas do perfil

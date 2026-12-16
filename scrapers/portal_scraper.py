@@ -80,6 +80,13 @@ class PortalScraper:
 
     def _executar_rota(self, rota: dict, tipo: str, ano: int) -> tuple[list[Documento], str]:
         url = self._url_rota(rota, ano)
+        if rota.get("antes"):
+            # ex.: SCPI "DefineExercicio" — fixa o exercício na sessão antes da listagem
+            try:
+                self.http.get(self._url_rota({"caminho": rota["antes"]}, ano))
+            except Exception as e:  # noqa: BLE001
+                if e.__class__.__name__ == "Cancelado":
+                    raise
         if rota.get("formato", "html") == "json":
             r = self.http.get(url)
             if r.status_code >= 400:
@@ -247,6 +254,8 @@ class PortalScraper:
         doc.vigencia = v("vigencia")
         doc.contrato_ref = v("contrato_ref")
         doc.extras["historico"] = v("historico")
+        doc.extras["tipo_obra"] = v("tipo_obra")
+        doc.extras["tipo_empenho"] = v("tipo_empenho")
         doc.extras["linha"] = " | ".join(f"{c}: {x}" for c, x in zip(cab, vals) if x)
         if not doc.cnpj:
             m = RE_CNPJ.search(doc.fornecedor) or RE_CNPJ.search(" ".join(vals))
@@ -259,7 +268,56 @@ class PortalScraper:
             doc.link = links[i_num]
         else:
             doc.link = next((lk for lk in links if lk), "")
+        if not doc.link:
+            doc.link = self.link_por_modelo(doc)
         return doc
+
+    # ---------------------------------------------- links/detalhes por modelo
+    def link_por_modelo(self, doc: Documento) -> str:
+        """Link direto montado pelo modelo do perfil (perfis.<p>.links.<tipo>), se houver."""
+        modelo = self.perfil.get("links", {}).get(doc.tipo, "")
+        if not modelo or not doc.numero:
+            return ""
+        num = re.sub(r"\D", "", doc.numero.split("/")[0]) or doc.numero
+        valores = {
+            "ano": doc.ano, "numero": num, "tipo_empenho": doc.extras.get("tipo_empenho") or "OR",
+            "empresa": self.op.get("empresa", self.perfil.get("empresa_padrao", "1")),
+        }
+        try:
+            cam = modelo.format(**valores)
+        except (KeyError, IndexError, ValueError):
+            return ""
+        return cam if cam.startswith("http") else urljoin(self.raiz, cam)
+
+    def detalhar(self, doc: Documento) -> bool:
+        """Consulta o detalhe JSON do documento (ex.: empenho SCPI) para obter o nº do
+        contrato vinculado e o histórico. Retorna True se obteve dados."""
+        cfg_det = self.perfil.get("detalhe", {}).get(doc.tipo)
+        url = self.link_por_modelo(doc)
+        if not cfg_det or not url:
+            return False
+        r = self.http.get(url)
+        dados = carregar_json(r.text) if r.status_code < 400 else None
+        listas = listas_de_dicts(dados) if dados is not None else []
+        if not listas:
+            return False
+        item = {normalizar(k): ("" if v is None else str(v).strip()) for k, v in listas[0][0].items()}
+
+        def campo(nome):
+            for k in cfg_det.get(nome, []):
+                val = item.get(normalizar(k), "")
+                if val and normalizar(val) not in ("0", "NAO SE APLICA", "OUTRO NAO APLICAVEL"):
+                    return val
+            return ""
+
+        doc.contrato_ref = doc.contrato_ref or campo("contrato_ref")
+        hist = campo("historico")
+        if hist:
+            doc.extras["historico"] = hist
+            doc.objeto = doc.objeto or hist
+        doc.link = url
+        doc.extras["detalhado"] = True
+        return True
 
     # -------------------------------------------------- descoberta
     def pagina_inicial(self) -> str:

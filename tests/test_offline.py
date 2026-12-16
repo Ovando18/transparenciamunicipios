@@ -40,6 +40,46 @@ EMPENHOS = [
      "ValorEmpenhado": "5000,00", "Historico": "Laudo técnico de sondagem", "LinkDocumento": ""},
 ]
 
+# Formato real da API "Dados Abertos" do SCPI/Fiorilli (VersaoJson)
+SCPI_CONTRATOS = [
+    {"CODIGO": "345", "NUMERO": "21/2025", "FORNECEDOR": "PAVIMENTA MS LTDA", "INSMF": "12.345.678/0001-90",
+     "OBJETO": "RECAPEAMENTO ASFALTICO DE VIAS URBANAS", "VALCON": "850.000,00", "VIGENI": "01/02/2025",
+     "VIGENF": "31/12/2025", "TIPOCOOBRA": ""},
+    {"CODIGO": "346", "NUMERO": "22/2025", "FORNECEDOR": "LIMPA TUDO", "INSMF": "98.765.432/0001-10",
+     "OBJETO": "SERVICOS DE LIMPEZA E CONSERVACAO", "VALCON": "100.000,00", "VIGENI": "", "VIGENF": "", "TIPOCOOBRA": ""},
+    {"CODIGO": "347", "NUMERO": "23/2025", "FORNECEDOR": "CONSTRUTORA SUL", "INSMF": "11.111.111/0001-11",
+     "OBJETO": "EXECUCAO CONFORME PROJETO E MEMORIAL", "VALCON": "1.200.000,00", "VIGENI": "", "VIGENF": "",
+     "TIPOCOOBRA": "CONSTRUÇÃO"},
+]
+SCPI_DESPESAS = [
+    {"EMPRESA": "1", "CODIGO": "501", "TPEM": "GL", "DATAE": "05/03/2025", "NOMEFOR": "PAVIMENTA MS LTDA",
+     "CPFFORMATADO": "12.345.678/0001-90", "EMPENHADO": "200.000,00", "LIQUIDADO": "0,00", "PAGO": "0,00", "PRODU": ""},
+    {"EMPRESA": "1", "CODIGO": "502", "TPEM": "OR", "DATAE": "06/03/2025", "NOMEFOR": "PAVIMENTA MS LTDA",
+     "CPFFORMATADO": "12.345.678/0001-90", "EMPENHADO": "15.000,00", "LIQUIDADO": "0,00", "PAGO": "0,00", "PRODU": ""},
+    {"EMPRESA": "1", "CODIGO": "503", "TPEM": "OR", "DATAE": "07/03/2025", "NOMEFOR": "CONSTRUTORA SUL",
+     "CPFFORMATADO": "11.111.111/0001-11", "EMPENHADO": "300.000,00", "LIQUIDADO": "0,00", "PAGO": "0,00", "PRODU": ""},
+]
+SCPI_DETALHES = {"501": {"NUMCONTRATO": "21/2025", "HISTORICO": "1A MEDICAO DO RECAPEAMENTO"},
+                 "502": {"NUMCONTRATO": "0", "HISTORICO": "REAJUSTE"},
+                 "503": {"NUMCONTRATO": "23", "HISTORICO": "EXECUCAO DA OBRA"}}
+
+
+def _scpi_json(u, q):
+    """Responde como o SCPI: sem ConectarExercicio a API devolve lista vazia."""
+    lst = (q.get("Listagem") or [""])[0]
+    if lst == "DefineExercicio":
+        return []
+    if q.get("ConectarExercicio") != ["2025"]:
+        return []
+    if "LicitacoesEContratos" in u.path and lst == "Contratos":
+        return SCPI_CONTRATOS
+    if "Despesas" in u.path and lst == "DespesasGerais":
+        return SCPI_DESPESAS
+    if "Despesas" in u.path and lst == "DetalhesEmpenhoPorNumeroEmpenho":
+        n = (q.get("intNumeroEmpenho") or [""])[0]
+        return [dict(CODIGO=n, **SCPI_DETALHES[n])] if n in SCPI_DETALHES else []
+    return None
+
 
 def _contratos_pagina(p: int) -> str:
     linhas = CONTRATOS[:3] if p == 1 else CONTRATOS[3:]
@@ -81,6 +121,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlsplit(self.path)
         q = parse_qs(u.query)
+        if u.path.startswith("/scpi/"):
+            if "VersaoJson" in u.path:
+                dados = _scpi_json(u, q)
+                if dados is not None:
+                    return self._send(json.dumps(dados), "application/json; charset=utf-8")
+                return self._send("não encontrado", code=404)
+            if q.get("AcessoIndividual"):
+                return self._send(ERRO_ASPNET, code=500)  # telas HTML exigem sessão
         if u.path.endswith("DetalheContrato.aspx"):
             # como nos portais SCPI: detalhe só funciona com a sessão criada pela listagem
             if "ASP.NET_SessionId=abc" in (self.headers.get("Cookie") or ""):
@@ -92,7 +140,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send("<html><title>Portal da Transparência - Fiorilli SCPI</title><body>"
                               "<a href='Default.aspx?AcessoIndividual=lnkContratos'>Contratos</a>"
                               "<a href='Default.aspx?AcessoIndividual=lnkOrdensDeServico'>Ordens de Serviço</a></body></html>")
-        if "VersaoJson/Despesas" in u.path:
+        if "VersaoJson/Despesas" in u.path and q.get("Listagem") == ["DespesasGerais"]:
             return self._send(json.dumps({"Dados": EMPENHOS}), "application/json")
         if q.get("AcessoIndividual") == ["lnkContratos"]:
             return self._send(_form(""))  # exige Consultar
@@ -178,6 +226,31 @@ class TestMotor(unittest.TestCase):
             celula = ws.cell(row=2, column=cab.index("Link Contrato") + 1)
             self.assertIsNotNone(celula.hyperlink)
             self.assertEqual(ws.freeze_panes, "C2")
+
+    def test_portal_scpi_api_json(self):
+        """Portal SCPI real: contratos e empenhos pela API Dados Abertos, vínculo pelo NUMCONTRATO do detalhe."""
+        url = self.url.replace("/transparencia/", "/scpi/transparencia/")
+        m = Municipio(chave="CASSILANDIA", nome="Cassilândia", area="17", responsavel="JUAREZ", url=url)
+        eventos = []
+        res = MotorBusca(self.cfg, [m], [2025], eventos.append, self.cfg["palavras_chave"],
+                         self.cfg["termos_exclusao"]).executar()
+        logs = [e["msg"] for e in eventos if e["tipo"] == "log"]
+        nums = {r["Nº Contrato"]: r for r in res.principais}
+        self.assertEqual(set(nums), {"21/2025", "23/2025"}, logs)   # 23 entra pelo TIPOCOOBRA
+        r21, r23 = nums["21/2025"], nums["23/2025"]
+        self.assertEqual(r21["CNPJ/CPF"], "12.345.678/0001-90")
+        self.assertEqual(r21["Valor"], "850.000,00")
+        self.assertEqual(r21["Vigência"], "31/12/2025")
+        self.assertEqual(r21["Empenho"], "501; 502")
+        self.assertIn("Nº do contrato informado no registro", r21["Critério de Vínculo"])
+        self.assertIn("intNumeroEmpenho=501", r21["Link Empenho"])
+        self.assertIn("ConectarExercicio=2025", r21["Link Empenho"])
+        self.assertIn("Listagem=Contratos", r21["Link Contrato"])
+        self.assertIn("Ctrl+F e procure \"21/2025\"", r21["Observações"])
+        self.assertEqual(r23["Empenho"], "503")
+        self.assertEqual(r23["Critério de Vínculo"], "Nº do contrato informado no registro")
+        det = {e["Número"]: e for e in res.empenhos}
+        self.assertEqual(det["501"]["Histórico/Objeto"], "1A MEDICAO DO RECAPEAMENTO")
 
     def test_verificador_links(self):
         from scrapers.links import VerificadorLinks

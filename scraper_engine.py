@@ -257,7 +257,7 @@ class MotorBusca:
             urls_list["contratos"] = urls_list["contratos"] or url
             total_contratos += len(docs)
             for d in docs:
-                t = self.filtro.termos(d.objeto or d.extras.get("linha", ""))
+                t = self.filtro.termos(" ".join([d.objeto or d.extras.get("linha", ""), d.extras.get("tipo_obra", "")]))
                 if t:
                     contratos_rel.append((d, t))
             log(f"  {ano}: {len(docs)} contrato(s) lidos; {sum(1 for d, _ in contratos_rel if d.ano == str(ano) or not d.ano)} relevante(s) acumulado(s).")
@@ -277,6 +277,8 @@ class MotorBusca:
 
         contratos_rel = self._deduplicar(contratos_rel)
         contratos = [c for c, _ in contratos_rel]
+        if todos_emp and contratos and hasattr(sc, "detalhar"):
+            self._detalhar_empenhos(sc, contratos, todos_emp, m, log)
         por_forn = bool(self.cfg.get("coleta", {}).get("vinculo_por_fornecedor", True))
         v_os = vincular(contratos, todos_os, por_forn)
         v_emp = vincular(contratos, todos_emp, por_forn)
@@ -297,7 +299,10 @@ class MotorBusca:
                 link_c, o = lk([(c.link, ""), (c.origem or urls_list["contratos"], f"Link direto do contrato não abre fora da navegação do portal (erro do servidor); substituído pela listagem de contratos — localize o nº {num}."), (m.url, "Links do contrato não abrem fora da navegação; substituído pela página inicial do portal.")])
             else:
                 link_c, o = lk([(c.origem or urls_list["contratos"], ""), (m.url, "Listagem de contratos não abre fora da navegação; substituído pela página inicial do portal.")])
-                o = o or f"Portal sem link direto do contrato: o link abre a listagem de contratos — localize o nº {num}."
+                if not o:
+                    o = (f"O portal não tem página própria por contrato: o link abre os contratos de {c.ano} em formato "
+                         f"Dados Abertos — use Ctrl+F e procure \"{num}\"." if "versaojson" in link_c.lower() else
+                         f"Portal sem link direto do contrato: o link abre a listagem de contratos — localize o nº {num}.")
             obs.append(o)
             link_os, o = self._link_doc(verif, oss, m, "OS")
             obs.append(o)
@@ -351,6 +356,34 @@ class MotorBusca:
             empenhos=sum(1 for r in principais if r["Empenho"]),
             mensagem=f"{total_contratos} contratos lidos" if total_contratos else "Sem listagem de contratos reconhecida",
         )
+
+    def _detalhar_empenhos(self, sc, contratos: list[Documento], empenhos: list[Documento], m: Municipio, log):
+        """Consulta o detalhe dos empenhos com chance de pertencer a um contrato relevante
+        (mesmo fornecedor ou tema de engenharia), para obter o nº do contrato vinculado."""
+        limite = int(self.cfg.get("coleta", {}).get("max_detalhes_empenho_por_municipio", 150))
+        forn = set()
+        for c in contratos:
+            cnpj, nome = _fornecedor_chave(c)
+            forn.update(x for x in (cnpj, nome) if x)
+        cands = [d for d in empenhos if not d.contrato_ref and (
+            any(x in forn for x in _fornecedor_chave(d) if x) or self.filtro.termos(d.texto_busca()))]
+        if not cands:
+            return
+        self._status(m, f"Detalhando {min(len(cands), limite)} empenho(s)…")
+        ok = falhas = 0
+        for d in cands[:limite]:
+            try:
+                ok += bool(sc.detalhar(d))
+            except Cancelado:
+                raise
+            except Exception:  # noqa: BLE001
+                falhas += 1
+                if falhas >= 5 and ok == 0:
+                    log("  Detalhe de empenho indisponível neste portal; vínculo seguirá por fornecedor.")
+                    break
+        com_ct = sum(1 for d in cands if d.contrato_ref)
+        log(f"  {ok} empenho(s) detalhado(s); {com_ct} com nº de contrato informado pelo portal."
+            + (f" (limite de {limite} atingido)" if len(cands) > limite else ""))
 
     def _opcoes_municipio(self, m: Municipio) -> dict:
         tabela = self.cfg.get("municipios", {})

@@ -16,7 +16,8 @@
     "max_links_descoberta": 4,
     "vinculo_por_fornecedor": true,
     "validar_links": true,
-    "max_validacoes_link_por_municipio": 80
+    "max_validacoes_link_por_municipio": 80,
+    "max_detalhes_empenho_por_municipio": 150
   },
   "palavras_chave": [
     "obra",
@@ -113,22 +114,15 @@
         "contratos": [
           {
             "formato": "json",
-            "caminho": "VersaoJson/LicitacoesEContratos/?Listagem=Contratos&Empresa={empresa}&Ano={ano}&strTipoContrato=&strNumeroContrato=&strObjeto=&strFornecedor=&MostrarFornecedor=True"
+            "antes": "VersaoJson/LicitacoesEContratos/?Listagem=DefineExercicio&ConectarExercicio={ano}&Empresa={empresa}",
+            "caminho": "VersaoJson/LicitacoesEContratos/?ConectarExercicio={ano}&Listagem=Contratos&Exercicio={ano}&Ano={ano}&Empresa={empresa}&MostraDadosConsolidado=False&ContratosApenasPublicados=False"
           },
           {
             "formato": "html",
             "caminho": "Default.aspx?AcessoIndividual=lnkContratos"
-          },
-          {
-            "formato": "html",
-            "caminho": "Default.aspx?AcessoIndividual=lnkLicitacoesContratos"
           }
         ],
         "ordens_servico": [
-          {
-            "formato": "json",
-            "caminho": "VersaoJson/Obras/?Listagem=OrdensDeServico&Empresa={empresa}&Ano={ano}"
-          },
           {
             "formato": "html",
             "caminho": "Default.aspx?AcessoIndividual=lnkOrdensDeServico"
@@ -145,15 +139,12 @@
         "empenhos": [
           {
             "formato": "json",
-            "caminho": "VersaoJson/Despesas/?Listagem=DespesasporEmpenho&DiaInicioPeriodo=01&MesInicialPeriodo=01&DiaFinalPeriodo=31&MesFinalPeriodo=12&Ano={ano}&Empresa={empresa}&MostrarFornecedor=True&strHistorico="
+            "antes": "VersaoJson/Despesas/?Listagem=DefineExercicio&ConectarExercicio={ano}&Empresa={empresa}",
+            "caminho": "VersaoJson/Despesas/?ConectarExercicio={ano}&Listagem=DespesasGerais&DiaInicioPeriodo=01&MesInicialPeriodo=01&DiaFinalPeriodo=31&MesFinalPeriodo=12&Exercicio={ano}&Ano={ano}&Empresa={empresa}&MostrarFornecedor=True&MostraDadosConsolidado=False&UFParaFiltroCOVID=&MostrarCNPJFornecedor=True&ApenasIDEmpenho=False"
           },
           {
             "formato": "html",
             "caminho": "Default.aspx?AcessoIndividual=lnkDespesasPorEmpenho"
-          },
-          {
-            "formato": "html",
-            "caminho": "Default.aspx?AcessoIndividual=lnkEmpenhos"
           }
         ]
       },
@@ -187,6 +178,24 @@
           "Listar",
           "Gerar"
         ]
+      },
+      "_fonte": "Rotas e campos conforme a documentação 'Dados Abertos - Portal Transparência Fiorilli' (botão API {ARQ} dos portais SCPI).",
+      "links": {
+        "empenho": "VersaoJson/Despesas/?ConectarExercicio={ano}&Listagem=DetalhesEmpenhoPorNumeroEmpenho&intNumeroEmpenho={numero}&strTipoEmpenho={tipo_empenho}&Empresa={empresa}&bolMostrarFornecedor=True"
+      },
+      "detalhe": {
+        "empenho": {
+          "contrato_ref": [
+            "NUMCONTRATO",
+            "NUMEROCONTRATO",
+            "CONTRATO"
+          ],
+          "historico": [
+            "HISTORICO",
+            "HISTORICOEMPENHO",
+            "PRODU"
+          ]
+        }
       }
     },
     "generico": {
@@ -246,6 +255,7 @@
   "sinonimos_colunas": {
     "contratos": {
       "numero": [
+        "NUMERO",
         "Nº Contrato",
         "N° Contrato",
         "Número do Contrato",
@@ -255,7 +265,8 @@
         "Número",
         "Numero",
         "Nº",
-        "strNumeroContrato"
+        "strNumeroContrato",
+        "CODIGO"
       ],
       "ano": [
         "Ano",
@@ -263,6 +274,8 @@
         "Exercicio"
       ],
       "data": [
+        "VIGENI",
+        "DATA_INICIO",
         "Data Assinatura",
         "Assinatura",
         "Data",
@@ -270,6 +283,8 @@
         "Dt. Assinatura"
       ],
       "fornecedor": [
+        "FORNECEDOR",
+        "NOMEFOR",
         "Contratado",
         "Fornecedor",
         "Credor",
@@ -280,6 +295,8 @@
         "strFornecedor"
       ],
       "cnpj": [
+        "INSMF",
+        "CPFFORMATADO",
         "CNPJ/CPF",
         "CPF/CNPJ",
         "CNPJ",
@@ -288,6 +305,9 @@
         "Documento"
       ],
       "objeto": [
+        "OBJETO_COMPLETO",
+        "OBJETOCOMPLETO",
+        "OBJETO",
         "Objeto",
         "Descrição",
         "Descricao",
@@ -296,6 +316,7 @@
         "Histórico"
       ],
       "valor": [
+        "VALCON",
         "Valor Contratado",
         "Valor Global",
         "Valor Total",
@@ -304,6 +325,8 @@
         "vlrContrato"
       ],
       "vigencia": [
+        "VIGENF",
+        "VENCIMENTO_ATUAL",
         "Vigência",
         "Vigencia",
         "Data Vencimento",
@@ -311,6 +334,11 @@
         "Fim Vigência",
         "Validade",
         "DataVencimento"
+      ],
+      "tipo_obra": [
+        "TIPOCOOBRA",
+        "TIPOOBRA",
+        "Tipo de Obra"
       ]
     },
     "ordens_servico": {
@@ -366,6 +394,7 @@
     },
     "empenhos": {
       "numero": [
+        "CODIGO",
         "Nº Empenho",
         "N° Empenho",
         "Número do Empenho",
@@ -380,6 +409,7 @@
         "Exercício"
       ],
       "data": [
+        "DATAE",
         "Data Empenho",
         "Data Emissão",
         "Data",
@@ -387,6 +417,7 @@
         "Dt. Empenho"
       ],
       "fornecedor": [
+        "NOMEFOR",
         "Fornecedor",
         "Credor",
         "Favorecido",
@@ -395,6 +426,8 @@
         "Nome"
       ],
       "cnpj": [
+        "CPFFORMATADO",
+        "INSMF",
         "CNPJ/CPF",
         "CPF/CNPJ",
         "CNPJ",
@@ -402,6 +435,7 @@
         "CnpjCpf"
       ],
       "valor": [
+        "EMPENHADO",
         "Valor Empenhado",
         "Empenhado",
         "Valor",
@@ -409,6 +443,8 @@
         "vlrEmpenhado"
       ],
       "historico": [
+        "HISTORICO",
+        "PRODU",
         "Histórico",
         "Historico",
         "Descrição",
@@ -416,10 +452,16 @@
         "Objeto"
       ],
       "contrato_ref": [
+        "NUMCONTRATO",
         "Contrato",
         "Nº Contrato",
         "Número Contrato",
         "NumeroContrato"
+      ],
+      "tipo_empenho": [
+        "TPEM",
+        "Tipo Empenho",
+        "Tipo"
       ]
     }
   },

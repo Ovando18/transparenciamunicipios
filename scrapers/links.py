@@ -15,7 +15,7 @@ import threading
 from urllib.parse import urlsplit
 
 from municipalities_data import normalizar
-from .base import Cancelado, Http, LogFn
+from .base import Cancelado, Http, LogFn, carregar_json, listas_de_dicts
 
 MARCAS_ERRO = [
     "ERRO DE SERVIDOR NO APLICATIVO", "SERVER ERROR IN '/", "ERRO NO TEMPO DE EXECUCAO", "RUNTIME ERROR",
@@ -61,7 +61,14 @@ class VerificadorLinks:
             tipo = r.headers.get("Content-Type", "").lower()
             final = urlsplit(r.url)
             voltou_inicio = bool(p.query) and not final.query and final.path.lower() != p.path.lower()
-            bom = r.status_code < 400 and "json" not in tipo and not pagina_de_erro(r.text) and not voltou_inicio
+            if r.status_code >= 400 or voltou_inicio:
+                bom = False
+            elif "json" in tipo or r.text.lstrip()[:1] in ("[", "{"):
+                # rota de Dados Abertos: vale se trouxe dados (lista vazia = sessão/exercício não definido)
+                dados = carregar_json(r.text)
+                bom = bool(listas_de_dicts(dados)) if dados is not None else False
+            else:
+                bom = not pagina_de_erro(r.text)
         except Cancelado:
             raise
         except Exception:  # noqa: BLE001

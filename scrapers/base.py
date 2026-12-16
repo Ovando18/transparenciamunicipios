@@ -244,13 +244,15 @@ def mapear_colunas(cabecalho: Iterable[str], sinonimos: dict[str, list[str]]) ->
     for campo, termos in sinonimos.items():
         termos_n = [normalizar(t) for t in termos]
         # 1º igualdade exata, 2º "contém"
+        # a ordem dos sinônimos define a prioridade (ex.: NUMERO antes de CODIGO)
         for modo in ("igual", "contem"):
-            for i, c in enumerate(cab_n):
-                if i in usados:
-                    continue
-                if any((c == t) if modo == "igual" else (t in c) for t in termos_n):
-                    mapa[campo] = i
-                    usados.add(i)
+            for t in termos_n:
+                for i, c in enumerate(cab_n):
+                    if i not in usados and ((c == t) if modo == "igual" else (len(t) > 3 and t in c)):
+                        mapa[campo] = i
+                        usados.add(i)
+                        break
+                if campo in mapa:
                     break
             if campo in mapa:
                 break
