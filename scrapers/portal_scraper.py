@@ -13,6 +13,7 @@ editando o JSON, sem recompilar o .exe.
 from __future__ import annotations
 
 import re
+import time
 from urllib.parse import urljoin, urlsplit
 
 from bs4 import BeautifulSoup
@@ -43,6 +44,7 @@ class PortalScraper:
         self.sinonimos = cfg.get("sinonimos_colunas", {})
         self.max_paginas = int(cfg.get("coleta", {}).get("max_paginas_por_listagem", 30))
         self._home_html: str | None = None
+        self._ultimo_diag = ""
 
     # ------------------------------------------------------------------ API
     def coletar(self, tipo: str, ano: int) -> tuple[list[Documento], str]:
@@ -87,18 +89,31 @@ class PortalScraper:
             except Exception as e:  # noqa: BLE001
                 if e.__class__.__name__ == "Cancelado":
                     raise
+        curto = urlsplit(url).path.rsplit("/", 2)[-2] + "?" + (urlsplit(url).query[:70])
         if rota.get("formato", "html") == "json":
-            r = self.http.get(url)
-            if r.status_code >= 400:
-                return [], url
-            return self._docs_de_json(r.text, tipo, url, ano), url
-        return self._coletar_html(url, tipo, ano), url
+            kw = {"timeout": (self.http.timeout[0], float(rota["timeout"]))} if rota.get("timeout") else {}
+            inicio = time.time()
+            r = self.http.get(url, **kw)
+            docs = self._docs_de_json(r.text, tipo, url, ano) if r.status_code < 400 else []
+            self.log(f"    · [{ROTULO[tipo]} {ano}] {curto} → HTTP {r.status_code}, {len(r.content) / 1024:.0f} KB, "
+                     f"{time.time() - inicio:.0f}s, {len(docs)} registro(s){self._ultimo_diag}")
+            return docs, url
+        docs = self._coletar_html(url, tipo, ano)
+        self.log(f"    · [{ROTULO[tipo]} {ano}] {curto} (HTML) → {len(docs)} registro(s)")
+        return docs, url
 
     # ------------------------------------------------------------- JSON
     def _docs_de_json(self, conteudo: str, tipo: str, url: str, ano: int) -> list[Documento]:
+        self._ultimo_diag = ""
         dados = carregar_json(conteudo)
         if dados is None:
+            self._ultimo_diag = f" (resposta não é JSON: {conteudo[:80]!r})"
             return []
+        listas = listas_de_dicts(dados)
+        if not listas:
+            self._ultimo_diag = " (JSON sem registros — exercício não definido na sessão?)"
+        else:
+            self._ultimo_diag = f" | campos: {list(listas[0][0].keys())[:14]}"
         sin = self.sinonimos.get(tipo, {})
         melhor, melhor_mapa = None, {}
         for lista in listas_de_dicts(dados):

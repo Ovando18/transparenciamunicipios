@@ -16,7 +16,7 @@ import tkinter as tk
 import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
-from app_paths import APP_NAME, app_dir, carregar_config, config_path, pasta_diagnostico, resource_path, salvar_config
+from app_paths import APP_NAME, VERSAO, app_dir, carregar_config, config_path, pasta_diagnostico, resource_path, salvar_config
 from excel_exporter import exportar_xlsx
 from municipalities_data import AREAS_2027, Catalogo, chave_municipio, construir_catalogo, descricao_area, normalizar
 from scraper_engine import MotorBusca, ResultadoBusca
@@ -40,7 +40,7 @@ COLS_TELA = ["Município", "Área", "Nº Contrato", "Contratado", "Objeto", "Val
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title(f"{APP_NAME} — Fiscalização")
+        self.title(f"{APP_NAME} — Fiscalização — versão {VERSAO}")
         self.geometry("1360x840")
         self.minsize(1100, 700)
         self.configure(bg=FUNDO)

@@ -7,6 +7,7 @@ import shutil
 import sys
 
 APP_NAME = "Robô Transparência CREA-MS"
+VERSAO = "1.3 (16/12/2026)"
 CONFIG_NAME = "config_portais.json"
 
 

@@ -340,6 +340,10 @@ class MotorBusca:
             if t:
                 det_emp.append(self._linha_det(m, "Empenho", "", d, "Sem contrato localizado (filtro temático)", ", ".join(t), verif))
 
+        if verif is not None:
+            log(f"  Links testados sem sessão: {verif.feitas}; descartados: {len(verif.motivos)}.")
+            for u, mot in list(verif.motivos.items())[:6]:
+                log(f"    ✖ {mot} — {u[:160]}")
         with self._lock:
             self.resultado.principais.extend(principais)
             self.resultado.ordens_servico.extend(det_os)

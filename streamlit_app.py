@@ -13,7 +13,7 @@ import time
 
 import streamlit as st
 
-from app_paths import carregar_config, resource_path
+from app_paths import VERSAO, carregar_config, resource_path
 from excel_exporter import exportar_xlsx
 from municipalities_data import AREAS_2027, chave_municipio, construir_catalogo, descricao_area, normalizar
 from scraper_engine import MotorBusca
@@ -72,6 +72,7 @@ def _aplicar_areas(substituir: bool):
 
 
 with st.sidebar:
+    st.caption(f"Versão {VERSAO}")
     st.header("1. Seleção por Área (2027)")
     st.multiselect("Áreas", list(AREAS_2027), key="areas_sel", placeholder="Escolha uma ou mais áreas…",
                    format_func=lambda a: f"Área {a} — {AREAS_2027[a]['responsavel']}")
@@ -181,6 +182,9 @@ with aba_and:
 with aba_log:
     if not pesquisar:
         st.code("\n".join(ss.log[-400:]) or "Nenhuma pesquisa realizada.", language=None)
+    if ss.log:
+        st.download_button("⬇ Baixar log completo (.txt)", f"Versão {VERSAO}\n" + "\n".join(ss.log),
+                           file_name=f"log_robo_{dt.datetime.now():%Y%m%d_%H%M}.txt")
 
 with aba_res:
     if res is None:

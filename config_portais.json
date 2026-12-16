@@ -115,7 +115,8 @@
           {
             "formato": "json",
             "antes": "VersaoJson/LicitacoesEContratos/?Listagem=DefineExercicio&ConectarExercicio={ano}&Empresa={empresa}",
-            "caminho": "VersaoJson/LicitacoesEContratos/?ConectarExercicio={ano}&Listagem=Contratos&Exercicio={ano}&Ano={ano}&Empresa={empresa}&MostraDadosConsolidado=False&ContratosApenasPublicados=False"
+            "caminho": "VersaoJson/LicitacoesEContratos/?ConectarExercicio={ano}&Listagem=Contratos&Exercicio={ano}&Ano={ano}&Empresa={empresa}&MostraDadosConsolidado=False&ContratosApenasPublicados=False",
+            "timeout": 120
           },
           {
             "formato": "html",
@@ -140,7 +141,8 @@
           {
             "formato": "json",
             "antes": "VersaoJson/Despesas/?Listagem=DefineExercicio&ConectarExercicio={ano}&Empresa={empresa}",
-            "caminho": "VersaoJson/Despesas/?ConectarExercicio={ano}&Listagem=DespesasGerais&DiaInicioPeriodo=01&MesInicialPeriodo=01&DiaFinalPeriodo=31&MesFinalPeriodo=12&Exercicio={ano}&Ano={ano}&Empresa={empresa}&MostrarFornecedor=True&MostraDadosConsolidado=False&UFParaFiltroCOVID=&MostrarCNPJFornecedor=True&ApenasIDEmpenho=False"
+            "caminho": "VersaoJson/Despesas/?ConectarExercicio={ano}&Listagem=DespesasGerais&DiaInicioPeriodo=01&MesInicialPeriodo=01&DiaFinalPeriodo=31&MesFinalPeriodo=12&Exercicio={ano}&Ano={ano}&Empresa={empresa}&MostrarFornecedor=True&MostraDadosConsolidado=False&UFParaFiltroCOVID=&MostrarCNPJFornecedor=True&ApenasIDEmpenho=False",
+            "timeout": 180
           },
           {
             "formato": "html",

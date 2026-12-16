@@ -39,6 +39,7 @@ class VerificadorLinks:
         self.feitas = 0
         self.cache: dict[str, bool] = {}
         self.por_caminho: dict[str, list[int]] = {}   # caminho -> [abriu, falhou]
+        self.motivos: dict[str, str] = {}
 
     def abre(self, url: str) -> bool:
         if not url or not url.lower().startswith(("http://", "https://")):
@@ -61,18 +62,25 @@ class VerificadorLinks:
             tipo = r.headers.get("Content-Type", "").lower()
             final = urlsplit(r.url)
             voltou_inicio = bool(p.query) and not final.query and final.path.lower() != p.path.lower()
-            if r.status_code >= 400 or voltou_inicio:
-                bom = False
+            motivo = ""
+            if r.status_code >= 400:
+                motivo = f"HTTP {r.status_code}" + (" (erro ASP.NET)" if pagina_de_erro(r.text) else "")
+            elif voltou_inicio:
+                motivo = f"redirecionou para {r.url}"
             elif "json" in tipo or r.text.lstrip()[:1] in ("[", "{"):
                 # rota de Dados Abertos: vale se trouxe dados (lista vazia = sessão/exercício não definido)
                 dados = carregar_json(r.text)
-                bom = bool(listas_de_dicts(dados)) if dados is not None else False
-            else:
-                bom = not pagina_de_erro(r.text)
+                if dados is None or not listas_de_dicts(dados):
+                    motivo = f"JSON vazio sem sessão ({r.text.strip()[:40]!r})"
+            elif pagina_de_erro(r.text):
+                motivo = "página de erro do servidor"
+            bom = not motivo
         except Cancelado:
             raise
-        except Exception:  # noqa: BLE001
-            bom = False
+        except Exception as e:  # noqa: BLE001
+            bom, motivo = False, f"{e.__class__.__name__}"
+        if motivo:
+            self.motivos[url] = motivo
         return self._guardar(url, caminho, bom)
 
     def _guardar(self, url: str, caminho: str, bom: bool, contar: bool = True) -> bool:
