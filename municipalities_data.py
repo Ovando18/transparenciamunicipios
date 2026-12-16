@@ -88,7 +88,7 @@ AREAS_2027: dict[str, dict] = {
     "11": {"responsavel": "DAYANE", "municipios": ["RIO BRILHANTE", "NOVA ALVORADA DO SUL", "RIBAS DO RIO PARDO", "ÁGUA CLARA"]},
     "12": {"responsavel": "EDILBERTO", "municipios": ["JARAGUARI", "BANDEIRANTES", "RIO NEGRO", "CORGUINHO", "ROCHEDO"]},
     "13": {"responsavel": "THARLEY", "municipios": ["SIDROLÂNDIA", "NIOAQUE", "JARDIM", "GUIA LOPES DA LAGUNA"]},
-    "14": {"responsavel": "CÉSAR", "municipios": ["AMAMBAI", "CORONEL SAPUCAIA", "PARANHOS", "SETE QUEDAS", "TACURU"]},
+    "14": {"responsavel": "JOSÉ EDUARDO", "municipios": ["AMAMBAI", "CORONEL SAPUCAIA", "PARANHOS", "SETE QUEDAS", "TACURU"]},
     "15": {"responsavel": "DERICK", "municipios": ["IGUATEMI", "ITAQUIRAÍ", "ELDORADO", "MUNDO NOVO", "JAPORÃ"]},
     "16": {"responsavel": "ALISON", "municipios": ["NAVIRAÍ", "LAGUNA CARAPÃ", "CAARAPÓ", "JUTI"]},
     "17": {"responsavel": "JUAREZ", "municipios": ["APARECIDA DO TABOADO", "SELVÍRIA", "CASSILÂNDIA", "INOCÊNCIA"]},

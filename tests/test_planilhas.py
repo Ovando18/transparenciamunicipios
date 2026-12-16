@@ -19,17 +19,20 @@ class TestPlanilhas(unittest.TestCase):
         self.assertEqual(planilha, {normalizar(n): u for n, u in URLS_PORTAIS.items()})
 
     def test_areas_2027(self):
-        # aba "(2)" = divisão sorteada de 2027
-        ws = load_workbook(os.path.join(DADOS, "DIVISAO_MUNICIPIOS_2027_Sorteado.xlsx"), data_only=True)["Programação Fiscalização (2)"]
-        vistas = set()
+        # aba "Programação Fiscalização", coluna 2027 = áreas confirmadas (dados/REGIOES_FISCALIZACAO_2027.jpg)
+        ws = load_workbook(os.path.join(DADOS, "DIVISAO_MUNICIPIOS_2027_Sorteado.xlsx"), data_only=True)["Programação Fiscalização"]
+        vistas, col = set(), None
         for r in ws.iter_rows(values_only=True):
+            if r[4] == "N.":
+                col = list(r).index(2027)
+                continue
             if not isinstance(r[4], int):
                 continue
             a = f"{r[4]:02d}"
             vistas.add(a)
             munis = sorted(normalizar(x) for x in re.split(r",\s*|\s+E\s+", r[5]) if x.strip())
             self.assertEqual(munis, sorted(normalizar(x) for x in AREAS_2027[a]["municipios"]), a)
-            self.assertEqual(normalizar(r[6]), normalizar(AREAS_2027[a]["responsavel"]), a)
+            self.assertEqual(normalizar(r[col]), normalizar(AREAS_2027[a]["responsavel"]), a)
         self.assertEqual(vistas, set(AREAS_2027))
 
 
