@@ -18,6 +18,7 @@ from municipalities_data import Municipio, normalizar
 from scrapers import Cancelado, Documento, Http, criar_scraper
 from scrapers.base import chave_numero, so_digitos
 from scrapers.links import VerificadorLinks
+from scrapers.pncp import BuscaPncp
 
 Emissor = Callable[[dict], None]
 
@@ -315,11 +316,27 @@ class MotorBusca:
             self._status(m, "Verificando links…", perfil=perfil)
             verif = VerificadorLinks(self.cfg.get("rede", {}), log, self.cancel, int(col.get("max_validacoes_link_por_municipio", 80)))
         lk = lambda cands: self._link(verif, cands, m)  # noqa: E731
+        pncp_itens, pncp = [], None
+        cfg_pncp = self.cfg.get("pncp", {})
+        if contratos_rel and cfg_pncp.get("ativo", True):
+            self._status(m, "Consultando PNCP…", perfil=perfil)
+            pncp = BuscaPncp(cfg_pncp, log, self.cancel)
+            try:
+                pncp_itens = pncp.contratos(m.nome, self.anos)
+            except Cancelado:
+                raise
+            except Exception as e:  # noqa: BLE001
+                log(f"  PNCP indisponível: {e.__class__.__name__}")
+        no_pncp = 0
         for i, (c, termos) in enumerate(contratos_rel):
             oss, emps = v_os.get(i, []), v_emp.get(i, [])
             obs = []
             num = c.numero or "s/nº"
-            if c.link:
+            link_pncp = pncp.localizar(c, pncp_itens) if pncp_itens else ""
+            if link_pncp:
+                no_pncp += 1
+                link_c, o = link_pncp, "Link do contrato no PNCP (Portal Nacional de Contratações Públicas), com o arquivo do contrato."
+            elif c.link:
                 link_c, o = lk([(c.link, ""), (c.origem or urls_list["contratos"], f"Link direto do contrato não abre fora da navegação do portal (erro do servidor); substituído pela listagem de contratos — localize o nº {num}."), (m.url, "Links do contrato não abrem fora da navegação; substituído pela página inicial do portal.")])
             else:
                 link_c, o = lk([(c.origem or urls_list["contratos"], ""), (m.url, "Listagem de contratos não abre fora da navegação; substituído pela página inicial do portal.")])
@@ -365,6 +382,8 @@ class MotorBusca:
             if t:
                 det_emp.append(self._linha_det(m, "Empenho", "", d, "Sem contrato localizado (filtro temático)", ", ".join(t), verif))
 
+        if pncp_itens:
+            log(f"  PNCP: {no_pncp} de {len(contratos_rel)} contrato(s) localizados com página própria.")
         if verif is not None:
             log(f"  Links testados sem sessão: {verif.feitas}; descartados: {len(verif.motivos)}.")
             for u, mot in list(verif.motivos.items())[:6]:
@@ -394,8 +413,10 @@ class MotorBusca:
         for c in contratos:
             cnpj, nome = _fornecedor_chave(c)
             forn.update(x for x in (cnpj, nome) if x)
-        cands = [d for d in empenhos if not d.contrato_ref and (
-            any(x in forn for x in _fornecedor_chave(d) if x) or self.filtro.termos(d.texto_busca()))]
+        mesmo_forn = [d for d in empenhos if not d.contrato_ref and any(x in forn for x in _fornecedor_chave(d) if x)]
+        ids = {id(d) for d in mesmo_forn}
+        tema = [d for d in empenhos if not d.contrato_ref and id(d) not in ids and self.filtro.termos(d.texto_busca())]
+        cands = mesmo_forn + tema   # prioridade: fornecedores dos contratos de engenharia
         if not cands:
             return
         self._status(m, f"Detalhando {min(len(cands), limite)} empenho(s)…")

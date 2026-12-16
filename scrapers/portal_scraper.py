@@ -170,7 +170,9 @@ class PortalScraper:
             m = re.search(r"<title>(.*?)</title>", r.text or "", re.S | re.I)
             if m:
                 self._ultimo_diag = f" ({' '.join(m.group(1).split())[:90]})"
-        self.log(f"    · [{ROTULO[tipo]} {ano}] {self._curto(url)} → HTTP {r.status_code}, {len(r.content) / 1024:.0f} KB, "
+        ent = f" ent.{extra['empresa']}" if extra.get("empresa") else ""
+        ent += f" mês {extra['mes_ini']}" if extra.get("mes_ini") else ""
+        self.log(f"    · [{ROTULO[tipo]} {ano}{ent}] {self._curto(url)} → HTTP {r.status_code}, {len(r.content) / 1024:.0f} KB, "
                  f"{time.time() - inicio:.0f}s, {len(docs)} registro(s){self._ultimo_diag}")
         return docs, url, r.status_code
 

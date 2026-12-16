@@ -116,16 +116,22 @@ F12 → Rede → XHR, copie a URL da requisição JSON e cadastre-a como rota `"
 A maioria dos municípios da lista usa o SCPI. O robô lê a API pública **Dados Abertos** desse sistema (o botão
 "API {ARQ}" do portal), com as rotas e campos documentados pela Fiorilli:
 
-- **Contratos:** `VersaoJson/LicitacoesEContratos/?ConectarExercicio={ano}&Listagem=Contratos&Exercicio={ano}`.
-  Campos: `NUMERO`, `FORNECEDOR`, `INSMF` (CNPJ), `OBJETO`, `VALCON`, `VIGENI`/`VIGENF`, `TIPOCOOBRA`.
-- **Empenhos:** `VersaoJson/Despesas/?ConectarExercicio={ano}&Listagem=DespesasGerais`. Campos: `CODIGO`, `TPEM`,
-  `NOMEFOR`, `CPFFORMATADO`, `EMPENHADO`, `DATAE`.
-- **Detalhe do empenho:** `Listagem=DetalhesEmpenhoPorNumeroEmpenho` traz `NUMCONTRATO` e `HISTORICO`. O robô
-  consulta o detalhe dos empenhos do mesmo fornecedor ou do mesmo tema e vincula pelo número do contrato informado
-  pelo próprio portal. Esse detalhe também é o **Link Empenho**, que abre sem sessão.
-- **Link Contrato:** o SCPI não tem página pública própria para cada contrato, e as telas HTML do portal só abrem
-  dentro da navegação (fora dela aparece "Erro de Servidor no Aplicativo"). Por isso o link abre os contratos do
-  exercício em formato Dados Abertos, e a coluna Observações indica o número a procurar (Ctrl+F).
+- **Contratos:** `VersaoJson/LicitacoesEContratos/?ConectarExercicio={ano}&Listagem=Contratos&Exercicio={ano}`
+  (todas as entidades). Campos: `CODIGO` (ex.: `0169/26`), `CONTRATONUM` (ex.: `000145`), `ENTIDADE`, `FORNECEDOR`,
+  `INSMF` (CNPJ), `OBJETO_COMPLETO`, `VALCON`, `DTASSI`, `VIGENI`/`VIGENF`, `TIPOCOOBRA`.
+- **Empenhos:** `VersaoJson/Despesas/?Listagem=DespesasGerais`. A listagem consolidada (todas as entidades) dá
+  HTTP 500 em alguns portais; por isso o robô consulta **uma entidade por vez** (`Empresa` 1 a 6) e, se o ano inteiro
+  falhar, **mês a mês**. Campos: `EMPRESA`, `CODIGO`, `TPEM`, `NOMEFOR`, `CPFFORMATADO`, `EMPENHADO`, `DATAE`.
+- **Detalhe do empenho:** `Listagem=DetalhesEmpenhoPorNumeroEmpenho` traz `NUMCONTRATO` (no formato do `CODIGO`
+  do contrato), `CONTRATONUMDETALHADO` e `HISTORICO`. O robô detalha primeiro os empenhos dos fornecedores dos
+  contratos de engenharia e depois os do mesmo tema (limite em `coleta.max_detalhes_empenho_por_municipio`), e
+  vincula pelo número informado pelo portal. Esse detalhe também é o **Link Empenho**, que abre sem sessão.
+- **Link Contrato:** o SCPI não tem página pública por contrato. O robô procura o contrato no **PNCP** (Portal
+  Nacional de Contratações Públicas, `pncp.gov.br`), onde os municípios publicam os contratos da Lei 14.133, e usa a
+  página dele (com o arquivo do contrato). A correspondência exige dois indícios: nº (`CONTRATONUM`) + CNPJ do
+  fornecedor, ou um deles + data de assinatura. Se o contrato não estiver no PNCP, o link abre os contratos do
+  exercício em formato Dados Abertos e a coluna Observações indica o número a procurar (Ctrl+F). A consulta ao PNCP
+  pode ser desligada em `config_portais.json` → `pncp.ativo`.
 
 A aba **Diagnóstico** testa essas rotas e mostra quantos registros e quais campos vieram de cada portal.
 

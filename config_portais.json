@@ -17,7 +17,7 @@
     "vinculo_por_fornecedor": true,
     "validar_links": true,
     "max_validacoes_link_por_municipio": 80,
-    "max_detalhes_empenho_por_municipio": 150
+    "max_detalhes_empenho_por_municipio": 250
   },
   "palavras_chave": [
     "obra",
@@ -519,5 +519,14 @@
         ]
       }
     }
+  },
+  "pncp": {
+    "ativo": true,
+    "url_busca": "https://pncp.gov.br/api/search/",
+    "url_app": "https://pncp.gov.br/app",
+    "uf": "MS",
+    "max_paginas": 12,
+    "tentativas": 5,
+    "timeout": 40
   }
 }

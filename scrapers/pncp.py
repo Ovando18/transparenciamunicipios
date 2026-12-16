@@ -1,0 +1,103 @@
+"""Link direto do contrato pelo PNCP (Portal Nacional de Contratações Públicas).
+
+Os portais SCPI não têm página pública por contrato, mas os municípios publicam os
+contratos da Lei 14.133 no PNCP, que tem uma página própria para cada um (com o
+arquivo do contrato anexado). Aqui buscamos os contratos do município no PNCP e
+localizamos cada contrato do portal pelo número, fornecedor e data de assinatura.
+"""
+from __future__ import annotations
+
+import re
+import threading
+import time
+
+import requests
+
+from municipalities_data import normalizar
+from .base import Cancelado, Documento, LogFn
+
+
+def _dig(s) -> str:
+    return re.sub(r"\D", "", str(s or ""))
+
+
+def _num(s) -> int | None:
+    """'000145' -> 145; '0162/26' -> 162; '45/2025' -> 45."""
+    m = re.match(r"\D*(\d+)", str(s or ""))
+    return int(m.group(1)) if m else None
+
+
+def _data_iso(s: str) -> str:
+    m = re.search(r"(\d{2})/(\d{2})/(\d{4})", s or "")
+    return f"{m.group(3)}-{m.group(2)}-{m.group(1)}" if m else ""
+
+
+class BuscaPncp:
+    def __init__(self, cfg: dict, log: LogFn, cancel: threading.Event | None = None):
+        self.url_busca = cfg.get("url_busca", "https://pncp.gov.br/api/search/")
+        self.url_app = cfg.get("url_app", "https://pncp.gov.br/app").rstrip("/")
+        self.uf = cfg.get("uf", "MS")
+        self.max_paginas = int(cfg.get("max_paginas", 12))
+        self.tentativas = int(cfg.get("tentativas", 5))
+        self.timeout = float(cfg.get("timeout", 40))
+        self.log = log
+        self.cancel = cancel or threading.Event()
+        self.s = requests.Session()
+        self.s.headers["User-Agent"] = "Mozilla/5.0 RoboTransparencia/1.0"
+
+    def _get(self, params: dict) -> dict | None:
+        # a busca do PNCP às vezes fecha a conexão sem resposta: repete com espera crescente
+        for i in range(self.tentativas):
+            if self.cancel.is_set():
+                raise Cancelado()
+            try:
+                r = self.s.get(self.url_busca, params=params, timeout=self.timeout)
+                if r.status_code == 200 and r.text.strip():
+                    return r.json()
+            except (requests.RequestException, ValueError):
+                pass
+            time.sleep(1.5 * (i + 1))
+        return None
+
+    def contratos(self, municipio: str, anos: list[int]) -> list[dict]:
+        """Contratos do município publicados no PNCP (do mais novo para o mais antigo)."""
+        alvo = normalizar(municipio)
+        ano_min = min(anos) - 1   # inclui o ano anterior: contratos ainda vigentes
+        achados: list[dict] = []
+        falhou = False
+        for pag in range(1, self.max_paginas + 1):
+            d = self._get({"q": municipio, "tipos_documento": "contrato", "ordenacao": "-data",
+                           "pagina": pag, "tam_pagina": 100, "ufs": self.uf})
+            if d is None:
+                falhou = True
+                break
+            itens = d.get("items") or []
+            if not itens:
+                break
+            achados.extend(x for x in itens if normalizar(x.get("municipio_nome", "")) == alvo)
+            anos_pag = [int(x["ano"]) for x in itens if str(x.get("ano", "")).isdigit()]
+            if anos_pag and max(anos_pag) < ano_min:
+                break
+        self.log(f"  PNCP: {len(achados)} contrato(s) de {municipio} publicados"
+                 + (" (busca incompleta: o PNCP não respondeu)" if falhou else "") + ".")
+        return achados
+
+    def localizar(self, c: Documento, itens: list[dict]) -> str:
+        """URL da página do contrato no PNCP, ou '' se não houver correspondência segura."""
+        cnpj = _dig(c.cnpj)
+        nums = {n for n in (_num(c.extras.get("numero_alt")), _num(c.numero)) if n}
+        data = _data_iso(c.data)
+        melhor, pontos_max = None, 0
+        for x in itens:
+            if c.ano and str(x.get("ano", "")) != str(c.ano):
+                continue
+            mesmo_num = _num(x.get("numero_contrato_empenho")) in nums
+            mesmo_forn = bool(cnpj) and _dig(x.get("fornecedor_ni")) == cnpj
+            mesma_data = bool(data) and x.get("data_assinatura") == data
+            if not (mesmo_num or mesmo_forn):
+                continue
+            pontos = 2 * mesmo_num + 2 * mesmo_forn + mesma_data
+            # exige dois indícios (nº + fornecedor, ou um deles + data de assinatura)
+            if pontos >= 3 and pontos > pontos_max:
+                melhor, pontos_max = x, pontos
+        return f"{self.url_app}{melhor['item_url']}" if melhor and melhor.get("item_url") else ""

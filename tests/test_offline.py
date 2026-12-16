@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from openpyxl import load_workbook  # noqa: E402
 
 from excel_exporter import exportar_xlsx  # noqa: E402
-from municipalities_data import AREAS_2027, Municipio, chave_municipio, construir_catalogo  # noqa: E402
+from municipalities_data import AREAS_2027, Municipio, chave_municipio, construir_catalogo, normalizar  # noqa: E402
 from scraper_engine import FiltroTematico, MotorBusca  # noqa: E402
 from scrapers import inspecionar_html  # noqa: E402
 
@@ -138,6 +138,21 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlsplit(self.path)
         q = parse_qs(u.query)
+        if u.path.startswith("/pncp/api/search"):
+            g = lambda k: (q.get(k) or [""])[0]  # noqa: E731
+            itens = []
+            if normalizar(g("q")) == "CASSILANDIA" and g("pagina") == "1":
+                itens = [
+                    # o mesmo nº em outro município não pode ser usado
+                    {"municipio_nome": "Rancho Alegre", "ano": "2025", "numero_contrato_empenho": "000005",
+                     "fornecedor_ni": "12345678000190", "data_assinatura": "2025-02-01", "item_url": "/contratos/999/2025/1"},
+                    {"municipio_nome": "Cassilândia", "ano": "2025", "numero_contrato_empenho": "000005",
+                     "fornecedor_ni": "12345678000190", "data_assinatura": "2025-02-01",
+                     "item_url": "/contratos/03342920000186/2025/7"},
+                    {"municipio_nome": "Cassilândia", "ano": "2025", "numero_contrato_empenho": "000099",
+                     "fornecedor_ni": "99999999000199", "data_assinatura": "2025-03-07", "item_url": "/contratos/x/2025/8"},
+                ]
+            return self._send(json.dumps({"items": itens, "total": len(itens)}), "application/json")
         if u.path.startswith("/scpi/"):
             if "VersaoJson" in u.path:
                 dados = _scpi_json(u, q)
@@ -186,6 +201,8 @@ class TestMotor(unittest.TestCase):
         with open(os.path.join(os.path.dirname(os.path.dirname(__file__)), "config_portais.json"), encoding="utf-8") as f:
             cls.cfg = json.load(f)
         cls.cfg["rede"].update(tentativas=0, pausa_entre_requisicoes=0, timeout_leitura=5)
+        cls.cfg["pncp"].update(url_busca=f"http://127.0.0.1:{cls.srv.server_port}/pncp/api/search/",
+                               url_app="https://pncp.gov.br/app", tentativas=1)
         # o JSON de contratos/OS não existe no mock -> deve cair nas rotas HTML
 
     @classmethod
@@ -267,8 +284,12 @@ class TestMotor(unittest.TestCase):
         self.assertIn("Nº do contrato informado no registro", r21["Critério de Vínculo"])
         self.assertIn("intNumeroEmpenho=501", r21["Link Empenho"])
         self.assertIn("Empresa=2", r21["Link Empenho"])           # entidade do próprio empenho
-        self.assertIn("Listagem=Contratos", r21["Link Contrato"])
-        self.assertIn('Ctrl+F e procure "0021/25"', r21["Observações"])
+        # contrato publicado no PNCP: link direto para a página dele
+        self.assertEqual(r21["Link Contrato"], "https://pncp.gov.br/app/contratos/03342920000186/2025/7")
+        self.assertIn("PNCP", r21["Observações"])
+        # a Câmara não publicou no PNCP: continua com a listagem Dados Abertos
+        self.assertIn("Listagem=Contratos", cam["Link Contrato"])
+        self.assertIn('Ctrl+F e procure "0003/25"', cam["Observações"])
         # Câmara: vínculo pelo CONTRATONUM; o 503 (mesmo fornecedor, outra entidade) não entra
         self.assertEqual(cam["Empenho"], "77", logs)
         self.assertEqual(cam["Critério de Vínculo"], "Nº do contrato informado no registro")
