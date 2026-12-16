@@ -26,11 +26,11 @@ COLUNAS_PRINCIPAIS = [
     "Município", "Entidade", "Área", "Responsável Área", "Ano", "Nº Contrato", "Data", "Contratado", "CNPJ/CPF",
     "Objeto", "Valor", "Vigência", "Termos Encontrados", "Link Contrato",
     "Ordem de Serviço", "Link Ordem de Serviço", "Empenho", "Valor Empenhado", "Link Empenho",
-    "Critério de Vínculo", "Observações", "URL Portal Base", "Perfil do Portal",
+    "Critério de Vínculo", "Observações", "Ficha do Empenho", "URL Portal Base", "Perfil do Portal",
 ]
 COLUNAS_DETALHE = [
     "Município", "Entidade", "Área", "Tipo", "Nº Contrato Vinculado", "Número", "Data", "Fornecedor", "CNPJ/CPF",
-    "Valor", "Histórico/Objeto", "Termos Encontrados", "Link", "Critério de Vínculo", "URL Portal Base",
+    "Valor", "Histórico/Objeto", "Termos Encontrados", "Link", "Ficha do Empenho", "Critério de Vínculo", "URL Portal Base",
 ]
 COLUNAS_OCORRENCIAS = ["Município", "Área", "Situação", "Mensagem", "URL Portal Base"]
 
@@ -307,6 +307,16 @@ class MotorBusca:
         _completar_entidades(todos_emp)
         v_os = vincular(contratos, todos_os, por_forn)
         v_emp = vincular(contratos, todos_emp, por_forn)
+        if hasattr(sc, "detalhar"):
+            # o detalhe oficial de cada empenho vinculado alimenta a "Ficha do Empenho"
+            faltam = [d for lst in v_emp.values() for d, _ in lst if not d.extras.get("detalhe")]
+            for d in faltam[:int(self.cfg.get("coleta", {}).get("max_fichas_extra_por_municipio", 100))]:
+                try:
+                    sc.detalhar(d)
+                except Cancelado:
+                    raise
+                except Exception:  # noqa: BLE001
+                    pass
 
         principais, det_os, det_emp = [], [], []
         vinculados_emp = set()
@@ -482,4 +492,7 @@ class MotorBusca:
             "Número": d.numero, "Data": d.data, "Fornecedor": d.fornecedor, "CNPJ/CPF": d.cnpj, "Valor": d.valor,
             "Histórico/Objeto": d.objeto or d.extras.get("historico", ""), "Termos Encontrados": termos,
             "Link": link, "Critério de Vínculo": crit + (f" | {obs}" if obs else ""), "URL Portal Base": m.url,
+            # campos internos (não vão para a planilha): dados oficiais para a Ficha do Empenho
+            "_detalhe": d.extras.get("detalhe") or {}, "_tipo_empenho": d.extras.get("tipo_empenho", ""),
+            "_ano": d.ano, "_fonte": d.link or link,
         }

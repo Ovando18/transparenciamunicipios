@@ -396,7 +396,8 @@ class PortalScraper:
         listas = listas_de_dicts(dados) if dados is not None else []
         if not listas:
             return False
-        item = {normalizar(k): ("" if v is None else str(v).strip()) for k, v in listas[0][0].items()}
+        doc.extras["detalhe"] = {k: ("" if v is None else str(v).strip()) for k, v in listas[0][0].items()}
+        item = {normalizar(k): v for k, v in doc.extras["detalhe"].items()}
 
         def campo(nome):
             for k in cfg_det.get(nome, []):

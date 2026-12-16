@@ -298,6 +298,29 @@ class TestMotor(unittest.TestCase):
         self.assertEqual(det["501"]["Histórico/Objeto"], "1A MEDICAO DO RECAPEAMENTO")
         self.assertTrue(any("mês a mês" in l for l in logs), logs)
 
+        # Ficha do Empenho: planilha + fichas HTML num .zip, com link relativo na planilha
+        import io, zipfile
+        from openpyxl import load_workbook
+        from fichas import pacote_zip
+        z = zipfile.ZipFile(io.BytesIO(pacote_zip(res, None, "plan.xlsx")))
+        nomes = z.namelist()
+        ficha = next(n for n in nomes if "empenho_501" in n)
+        html_501 = z.read(ficha).decode("utf-8")
+        self.assertIn("1A MEDICAO DO RECAPEAMENTO", html_501)
+        self.assertIn("Não substitui a nota de empenho", html_501)
+        self.assertIn("intNumeroEmpenho=501", html_501)            # fonte oficial para conferência
+        self.assertIn("fichas_empenho/index.html", nomes)
+        wb = load_workbook(io.BytesIO(z.read("plan.xlsx")))
+        ws = wb["Contratos Engenharia"]
+        cab = [c.value for c in ws[1]]
+        col = cab.index("Ficha do Empenho") + 1
+        valores = {ws.cell(row=i, column=cab.index("Nº Contrato") + 1).value: ws.cell(row=i, column=col)
+                   for i in range(2, ws.max_row + 1)}
+        self.assertEqual(valores["0021/25"].value, ficha)
+        self.assertTrue(valores["0021/25"].hyperlink.target.endswith(ficha))
+        self.assertNotIn("_detalhe", [c.value for c in wb["Empenhos"][1]])
+        self.assertFalse(any("Ficha do Empenho" in r and r["Ficha do Empenho"] for r in res.principais))  # original intacto
+
     def test_verificador_links(self):
         from scrapers.links import VerificadorLinks
         v = VerificadorLinks(self.cfg["rede"], lambda s: None)

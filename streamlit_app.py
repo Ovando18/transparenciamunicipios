@@ -15,6 +15,7 @@ import streamlit as st
 
 from app_paths import VERSAO, carregar_config, resource_path
 from excel_exporter import exportar_xlsx
+from fichas import pacote_zip
 from municipalities_data import AREAS_2027, chave_municipio, construir_catalogo, descricao_area, normalizar
 from scraper_engine import MotorBusca
 from scrapers import inspecionar_html, inspecionar_url
@@ -215,17 +216,24 @@ with aba_res:
         })
         st.caption(f"Exibindo {len(linhas)} de {len(res.principais)} contrato(s).")
 
+        so_filtradas = linhas if len(linhas) != len(res.principais) else None
+        nome = f"CREA-MS_Transparencia_{dt.datetime.now():%Y%m%d_%H%M}"
+        b1, b2 = st.columns(2)
+        b1.download_button("💾 Baixar planilha + fichas de empenho (.zip)", pacote_zip(res, so_filtradas, nome + ".xlsx"),
+                           type="primary", file_name=nome + ".zip", mime="application/zip", width="stretch")
         buf = io.BytesIO()
-        exportar_xlsx(res, buf, linhas if len(linhas) != len(res.principais) else None)
-        st.download_button("💾 Baixar planilha .xlsx", buf.getvalue(), type="primary",
-                           file_name=f"CREA-MS_Transparencia_{dt.datetime.now():%Y%m%d_%H%M}.xlsx",
+        exportar_xlsx(res, buf, so_filtradas)
+        b2.download_button("Baixar só a planilha (.xlsx)", buf.getvalue(), file_name=nome + ".xlsx", width="stretch",
                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        st.caption("O .zip traz a planilha e a pasta **fichas_empenho**: extraia tudo na mesma pasta e a coluna "
+                   "\"Ficha do Empenho\" abre cada empenho em formato de documento (imprimível / PDF).")
         with st.expander(f"Ordens de Serviço ({len(res.ordens_servico)}) · Empenhos ({len(res.empenhos)}) · "
                          f"Ocorrências ({len(res.ocorrencias)})"):
             st.subheader("Ordens de Serviço")
             st.dataframe(res.ordens_servico, hide_index=True, width="stretch", column_config={"Link": link("Link")})
             st.subheader("Empenhos")
-            st.dataframe(res.empenhos, hide_index=True, width="stretch", column_config={"Link": link("Link")})
+            st.dataframe([{k: v for k, v in x.items() if not k.startswith("_")} for x in res.empenhos],
+                         hide_index=True, width="stretch", column_config={"Link": link("Link")})
             st.subheader("Ocorrências")
             st.dataframe(res.ocorrencias, hide_index=True, width="stretch")
 

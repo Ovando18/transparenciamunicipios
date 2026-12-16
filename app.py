@@ -17,7 +17,7 @@ import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
 from app_paths import APP_NAME, VERSAO, app_dir, carregar_config, config_path, pasta_diagnostico, resource_path, salvar_config
-from excel_exporter import exportar_xlsx
+from fichas import salvar_com_fichas
 from municipalities_data import AREAS_2027, Catalogo, chave_municipio, construir_catalogo, descricao_area, normalizar
 from scraper_engine import MotorBusca, ResultadoBusca
 from scrapers import inspecionar_html, inspecionar_url
@@ -708,11 +708,12 @@ class App(tk.Tk):
         if not caminho:
             return
         try:
-            exportar_xlsx(self.resultado, caminho, filtradas if so_filtro else None)
+            n_fichas = salvar_com_fichas(self.resultado, filtradas if so_filtro else None, caminho)
         except PermissionError:
             messagebox.showerror(APP_NAME, "Não foi possível salvar: o arquivo está aberto no Excel?")
             return
-        self.log(f"Planilha salva: {caminho}")
+        self.log(f"Planilha salva: {caminho}" + (f" (+ {n_fichas} ficha(s) de empenho na pasta "
+                 f"{os.path.splitext(os.path.basename(caminho))[0]}_fichas)" if n_fichas else ""))
         if messagebox.askyesno(APP_NAME, "Planilha salva com sucesso. Deseja abri-la agora?"):
             self._abrir_arquivo_so(caminho)
 

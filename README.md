@@ -133,6 +133,13 @@ A maioria dos municípios da lista usa o SCPI. O robô lê a API pública **Dado
   exercício em formato Dados Abertos e a coluna Observações indica o número a procurar (Ctrl+F). A consulta ao PNCP
   pode ser desligada em `config_portais.json` → `pncp.ativo`.
 
+- **Ficha do Empenho:** a nota de empenho oficial do SCPI só abre dentro da navegação do portal (não há link
+  público). Por isso o robô monta uma ficha em HTML com os dados oficiais do detalhe do empenho (credor, valores,
+  licitação, contrato, classificação da despesa e histórico), com o link da fonte para conferência e um botão
+  "Imprimir / Salvar como PDF". A ficha não substitui a nota oficial. No Streamlit, use **Baixar planilha + fichas
+  de empenho (.zip)** e extraia tudo na mesma pasta; no `.exe`, a pasta `<nome da planilha>_fichas` é criada ao lado
+  da planilha. A coluna **Ficha do Empenho** da planilha abre a ficha.
+
 A aba **Diagnóstico** testa essas rotas e mostra quantos registros e quais campos vieram de cada portal.
 
 ## Observações importantes

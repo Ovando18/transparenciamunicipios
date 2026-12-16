@@ -15,12 +15,13 @@ VERDE = "1E7B3C"
 DOURADO = "C9A227"
 CINZA = "F2F5F9"
 
-COLUNAS_LINK = {"Link Contrato", "Link Ordem de Serviço", "Link Empenho", "Link", "URL Portal Base"}
+COLUNAS_LINK = {"Link Contrato", "Link Ordem de Serviço", "Link Empenho", "Link", "URL Portal Base", "Ficha do Empenho"}
 LARGURA_MAX = {"Objeto": 70, "Histórico/Objeto": 70, "Mensagem": 90, "Observações": 50, "Critério de Vínculo": 45}
 
 
 def _valido(url: str) -> bool:
-    return isinstance(url, str) and url.lower().startswith(("http://", "https://"))
+    # links web ou arquivos relativos à planilha (fichas de empenho, ex.: "pasta/arquivo.html")
+    return isinstance(url, str) and (url.lower().startswith(("http://", "https://")) or url.lower().endswith(".html"))
 
 
 def _aba(wb: Workbook, titulo: str, colunas: list[str], linhas: list[dict], cor: str, primeira: bool = False):
@@ -58,13 +59,14 @@ def _aba(wb: Workbook, titulo: str, colunas: list[str], linhas: list[dict], cor:
     return ws
 
 
-def exportar_xlsx(res: ResultadoBusca, caminho: str, linhas_principais: list[dict] | None = None) -> str:
+def exportar_xlsx(res: ResultadoBusca, caminho: str, linhas_principais: list[dict] | None = None,
+                  empenhos: list[dict] | None = None) -> str:
     """Gera a planilha. `linhas_principais` permite exportar só o que está filtrado na tela."""
     wb = Workbook()
     principais = linhas_principais if linhas_principais is not None else res.principais
     _aba(wb, "Contratos Engenharia", COLUNAS_PRINCIPAIS, principais, "003B71", primeira=True)
     _aba(wb, "Ordens de Serviço", COLUNAS_DETALHE, res.ordens_servico, VERDE)
-    _aba(wb, "Empenhos", COLUNAS_DETALHE, res.empenhos, VERDE)
+    _aba(wb, "Empenhos", COLUNAS_DETALHE, empenhos if empenhos is not None else res.empenhos, VERDE)
     _aba(wb, "Ocorrências", COLUNAS_OCORRENCIAS, res.ocorrencias, "8A6D0B")
 
     ws = wb.create_sheet("Resumo")
