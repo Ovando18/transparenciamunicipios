@@ -65,14 +65,33 @@ SCPI_DESPESAS = {
           {"EMPRESA": "2", "CODIGO": "502", "TPEM": "OR", "DATAE": "06/04/2025", "NOMEFOR": "PAVIMENTA MS LTDA",
            "CPFFORMATADO": "12.345.678/0001-90", "EMPENHADO": "15.000,00", "PRODU": ""},
           {"EMPRESA": "2", "CODIGO": "503", "TPEM": "OR", "DATAE": "09/03/2025", "NOMEFOR": "CONSTRUTORA SUL",
-           "CPFFORMATADO": "11.111.111/0001-11", "EMPENHADO": "5.000,00", "PRODU": ""}],
+           "CPFFORMATADO": "11.111.111/0001-11", "EMPENHADO": "5.000,00", "PRODU": ""},
+          {"EMPRESA": "2", "CODIGO": "504", "TPEM": "GL", "DATAE": "10/03/2025", "NOMEFOR": "DRENA OBRAS LTDA",
+           "CPFFORMATADO": "22.222.222/0001-22", "EMPENHADO": "300.000,00", "PRODU": ""},
+          {"EMPRESA": "2", "CODIGO": "505", "TPEM": "OR", "DATAE": "11/03/2025", "NOMEFOR": "OUTRA CONSTRUTORA",
+           "CPFFORMATADO": "33.333.333/0001-33", "EMPENHADO": "1.000,00", "PRODU": "OBRA DE DRENAGEM"}],
 }
 # chave = (Empresa, nº empenho). 501 cita o CODIGO do contrato; 77 cita o CONTRATONUM.
 SCPI_DETALHES = {("2", "501"): {"NUMCONTRATO": "0021/25", "HISTORICO": "1A MEDICAO DO RECAPEAMENTO", "NOMEEMPRESA": "Prefeitura Municipal de Teste"},
                  ("2", "502"): {"NUMCONTRATO": "0", "HISTORICO": "REAJUSTE"},
                  ("1", "77"): {"NUMCONTRATO": "000001", "HISTORICO": "1A MEDICAO REFORMA DA CAMARA"},
-                 ("2", "503"): {"NUMCONTRATO": "", "HISTORICO": "MATERIAL DE LIMPEZA"}}
+                 ("2", "503"): {"NUMCONTRATO": "", "HISTORICO": "MATERIAL DE LIMPEZA"},
+                 # como no portal real: NUMCONTRATO vazio, nº em CONTRATONUMDETALHADO (0045 + 24)
+                 ("2", "504"): {"NUMCONTRATO": "", "CONTRATONUMDETALHADO": "004524",
+                                "HISTORICO": "2A MEDICAO DA DRENAGEM"},
+                 # só o histórico cita o contrato (nº do CONTRATONUM, não o código do portal)
+                 ("2", "505"): {"NUMCONTRATO": "", "HISTORICO": "Aditivo ref. Contrato n° 45/2024 - drenagem"}}
 ERRO500 = object()
+# Contratos do ano anterior: o de drenagem continua vigente em 2025; o de 2024 encerrado não entra
+SCPI_CONTRATOS_2024 = [
+    {"CODIGO": "0950/24", "ANO": "2024", "CONTRATONUM": "000045", "ENTIDADE": "Prefeitura Municipal de Teste",
+     "FORNECEDOR": "DRENA OBRAS LTDA", "INSMF": "22.222.222/0001-22", "VALCON": "2000000,00",
+     "DTASSI": "10/10/2024 00:00:00", "VIGENF": "10/10/2026 00:00:00",
+     "OBJETO_COMPLETO": "OBRA DE DRENAGEM PLUVIAL DO BAIRRO NOVO", "OBJETO": "OBRA DE DRENAGEM", "TIPOCOOBRA": "99"},
+    {"CODIGO": "0900/24", "ANO": "2024", "CONTRATONUM": "000040", "ENTIDADE": "Prefeitura Municipal de Teste",
+     "FORNECEDOR": "ANTIGA LTDA", "VALCON": "1000,00", "VIGENF": "31/12/2024 00:00:00",
+     "OBJETO_COMPLETO": "REFORMA DA PRAÇA (ENCERRADO)", "OBJETO": "REFORMA", "TIPOCOOBRA": "99"},
+]
 
 
 def _scpi_json(u, q):
@@ -80,9 +99,11 @@ def _scpi_json(u, q):
     lst = (q.get("Listagem") or [""])[0]
     if lst == "DefineExercicio":
         return []
+    g = lambda k: (q.get(k) or [""])[0]  # noqa: E731
+    if q.get("ConectarExercicio") == ["2024"] and lst == "Contratos" and g("MostraDadosConsolidado") == "True":
+        return SCPI_CONTRATOS_2024
     if q.get("ConectarExercicio") != ["2025"]:
         return []
-    g = lambda k: (q.get(k) or [""])[0]  # noqa: E731
     if "LicitacoesEContratos" in u.path and lst == "Contratos":
         return SCPI_CONTRATOS if g("MostraDadosConsolidado") == "True" else []
     if "Despesas" in u.path and lst == "DespesasGerais":
@@ -152,6 +173,12 @@ class Handler(BaseHTTPRequestHandler):
                     {"municipio_nome": "Cassilândia", "ano": "2025", "numero_contrato_empenho": "000099",
                      "fornecedor_ni": "99999999000199", "data_assinatura": "2025-03-07", "item_url": "/contratos/x/2025/8"},
                 ]
+            if normalizar(g("q")) == "PAGINADO":
+                if g("pagina") == "1":
+                    return self._send("", code=502)                 # página que o PNCP não entrega
+                if g("pagina") == "2":
+                    itens = [{"municipio_nome": "Paginado", "ano": "2025", "numero_contrato_empenho": "7",
+                              "fornecedor_ni": "1", "item_url": "/contratos/p/2025/7"}]
             if normalizar(g("q")) == "SEM URL" and g("pagina") == "1":
                 base = {"municipio_nome": "Sem URL", "ano": "2025", "fornecedor_nome": "PAVIMENTA MS LTDA",
                         "fornecedor_ni": "12345678000190", "data_assinatura": "2025-04-02",
@@ -163,6 +190,16 @@ class Handler(BaseHTTPRequestHandler):
                          dict(base, numero_contrato_empenho="000014", valor_global=10.0, cancelado=True,
                               description="REFORMA DA ESCOLA", item_url="/contratos/111/2025/5")]
             return self._send(json.dumps({"items": itens, "total": len(itens)}), "application/json")
+        if u.path.startswith("/scpi2/"):
+            if "VersaoJson" in u.path:
+                dados = _scpi_json(u, q)
+                return self._send(json.dumps(dados if dados is not None and dados is not ERRO500 else []),
+                                  "application/json; charset=utf-8")
+            return self._send("<html><body><h1>Bem-vindo</h1></body></html>")   # nenhuma assinatura
+        if u.path.startswith("/vazio/"):
+            if u.path.rstrip("/").endswith("transparencia"):
+                return self._send("<html><body><h1>Portal em manutenção</h1></body></html>")
+            return self._send("não encontrado", code=404)
         if u.path.startswith("/scpi/"):
             if "VersaoJson" in u.path:
                 dados = _scpi_json(u, q)
@@ -198,7 +235,8 @@ class Handler(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length", 0))
         dados = parse_qs(self.rfile.read(n).decode())
         pagina = 2 if dados.get("__EVENTARGUMENT") == ["Page$2"] else 1
-        assert dados.get("ctl00$cmbAno") == ["2025"], dados
+        if dados.get("ctl00$cmbAno") != ["2025"]:      # outro exercício: listagem vazia
+            return self._send(_form("<table id='grdContratos'><tr><th>Nº Contrato</th><th>Objeto</th></tr></table>"))
         return self._send(_form(_contratos_pagina(pagina)))
 
 
@@ -291,7 +329,7 @@ class TestMotor(unittest.TestCase):
                          self.cfg["termos_exclusao"]).executar()
         logs = [e["msg"] for e in eventos if e["tipo"] == "log"]
         nums = {r["Nº Contrato"]: r for r in res.principais}
-        self.assertEqual(set(nums), {"0021/25", "0003/25"}, logs)
+        self.assertEqual(set(nums), {"0021/25", "0003/25", "0950/24"}, logs)
         r21, cam = nums["0021/25"], nums["0003/25"]
         self.assertEqual(r21["Entidade"], "Prefeitura Municipal de Teste")
         self.assertEqual(cam["Entidade"], "Câmara Municipal de Teste")
@@ -317,6 +355,16 @@ class TestMotor(unittest.TestCase):
         self.assertEqual(det["501"]["Histórico/Objeto"], "1A MEDICAO DO RECAPEAMENTO")
         self.assertTrue(any("mês a mês" in l for l in logs), logs)
 
+        # contrato de 2024 ainda vigente entra; o encerrado não
+        self.assertIn("0950/24", nums)
+        self.assertNotIn("0900/24", nums)
+        dren = nums["0950/24"]
+        self.assertIn("ainda vigente em 2025", dren["Observações"])
+        # 504 vinculado pelo CONTRATONUMDETALHADO (004524 = nº 45/2024 = CONTRATONUM 000045);
+        # 505 pelo nº citado no histórico ("Contrato n° 45/2024")
+        self.assertEqual(dren["Empenho"], "504; 505", logs)
+        self.assertEqual(dren["Critério de Vínculo"], "Nº do contrato citado no histórico | Nº do contrato informado no registro")
+
         # Ficha do Empenho: planilha + fichas HTML num .zip, com link relativo na planilha
         import io, zipfile
         from openpyxl import load_workbook
@@ -339,6 +387,52 @@ class TestMotor(unittest.TestCase):
         self.assertTrue(valores["0021/25"].hyperlink.target.endswith(ficha))
         self.assertNotIn("_detalhe", [c.value for c in wb["Empenhos"][1]])
         self.assertFalse(any("Ficha do Empenho" in r and r["Ficha do Empenho"] for r in res.principais))  # original intacto
+
+    def test_http_500_sem_repeticao(self):
+        """Erro 500 da aplicação não deve ser repetido (custava ~9 s por requisição)."""
+        import time
+        from scrapers.base import Http
+        h = Http(dict(self.cfg["rede"], tentativas=3, backoff=1.5, pausa_entre_requisicoes=0), lambda s: None)
+        t = time.time()
+        r = h.get(self.url.replace("/transparencia/", "/scpi/transparencia/Default.aspx?AcessoIndividual=lnkObras"))
+        self.assertEqual(r.status_code, 500)
+        self.assertLess(time.time() - t, 1.5)
+
+    def test_detector_pela_api_scpi(self):
+        """Página inicial sem assinatura, mas a API Dados Abertos responde: é SCPI."""
+        from scrapers import Http, criar_scraper
+        logs = []
+        url = self.url.replace("/transparencia/", "/scpi2/transparencia/")
+        sc = criar_scraper(url, self.cfg, Http(self.cfg["rede"], logs.append), logs.append)
+        self.assertEqual(sc.nome_perfil, "fiorilli_scpi", logs)
+        docs, _ = sc.coletar("contratos", 2025)
+        self.assertEqual(len(docs), 3)
+
+    def test_portal_sem_contratos_usa_pncp(self):
+        m = Municipio(chave="SEM URL", nome="Sem URL", area="98",
+                      url=self.url.replace("/transparencia/", "/vazio/transparencia/"))
+        res = MotorBusca(self.cfg, [m], [2025], lambda e: None, self.cfg["palavras_chave"],
+                         self.cfg["termos_exclusao"]).executar()
+        self.assertEqual([r["Perfil do Portal"] for r in res.principais], ["PNCP"])
+        self.assertIn("sem listagem de contratos", res.principais[0]["Observações"])
+
+    def test_pncp_pula_pagina_que_falha(self):
+        from scrapers.pncp import BuscaPncp
+        logs = []
+        b = BuscaPncp(dict(self.cfg["pncp"], tentativas=1), logs.append)
+        itens = b.contratos("Paginado", [2025])
+        self.assertEqual([x["item_url"] for x in itens], ["/contratos/p/2025/7"])
+        self.assertIn("1 página(s) sem resposta", logs[-1])
+
+    def test_diagnostico_rotas_por_entidade(self):
+        """O Diagnóstico testa as rotas com os mesmos parâmetros do robô (antes dava KeyError 'mes_ini')."""
+        from scrapers.inspector import _testar_rotas
+        from scrapers import Http
+        txt = _testar_rotas(self.url.replace("/transparencia/", "/scpi/transparencia/"), self.cfg,
+                            Http(self.cfg["rede"], lambda s: None))
+        self.assertNotIn("KeyError", txt)
+        self.assertIn("empenhos", txt)
+        self.assertIn(" ent.1] HTTP 200", txt)
 
     def test_verificador_links(self):
         from scrapers.links import VerificadorLinks

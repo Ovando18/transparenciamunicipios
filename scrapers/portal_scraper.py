@@ -407,6 +407,10 @@ class PortalScraper:
             return ""
 
         doc.contrato_ref = doc.contrato_ref or campo("contrato_ref")
+        # SCPI: CONTRATONUMDETALHADO "004525" = contrato nº 45 de 2025 (o nº que aparece no histórico)
+        det = re.sub(r"\D", "", campo("contrato_ref_detalhado"))
+        if len(det) >= 3 and int(det[:-2] or 0) > 0:
+            doc.extras["contrato_ref_alt"] = f"{int(det[:-2])}/{det[-2:]}"
         hist = campo("historico")
         if hist:
             doc.extras["historico"] = hist

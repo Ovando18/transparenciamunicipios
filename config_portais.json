@@ -17,7 +17,8 @@
     "vinculo_por_fornecedor": true,
     "validar_links": true,
     "max_validacoes_link_por_municipio": 80,
-    "max_detalhes_empenho_por_municipio": 250
+    "max_detalhes_empenho_por_municipio": 250,
+    "incluir_contratos_vigentes_ano_anterior": true
   },
   "palavras_chave": [
     "obra",
@@ -119,6 +120,21 @@
             "timeout": 120
           },
           {
+            "formato": "json",
+            "antes": "VersaoJson/LicitacoesEContratos/?Listagem=DefineExercicio&ConectarExercicio={ano}&Empresa={empresa}",
+            "caminho": "VersaoJson/LicitacoesEContratos/?ConectarExercicio={ano}&Listagem=Contratos&Exercicio={ano}&Ano={ano}&Empresa={empresa}&MostraDadosConsolidado=False&ContratosApenasPublicados=False",
+            "timeout": 120,
+            "por_empresa": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ],
+            "parar_apos_vazias": 2
+          },
+          {
             "formato": "html",
             "caminho": "Default.aspx?AcessoIndividual=lnkContratos"
           }
@@ -153,6 +169,12 @@
             ],
             "dividir_por_mes": true,
             "parar_apos_vazias": 2
+          },
+          {
+            "formato": "json",
+            "antes": "VersaoJson/Despesas/?Listagem=DefineExercicio&ConectarExercicio={ano}&Empresa={empresa}",
+            "caminho": "VersaoJson/Despesas/?ConectarExercicio={ano}&Listagem=DespesasGerais&DiaInicioPeriodo=01&MesInicialPeriodo=01&DiaFinalPeriodo=31&MesFinalPeriodo=12&Exercicio={ano}&Ano={ano}&Empresa={empresa}&MostrarFornecedor=True&MostraDadosConsolidado=True&UFParaFiltroCOVID=&MostrarCNPJFornecedor=True&ApenasIDEmpenho=False",
+            "timeout": 120
           },
           {
             "formato": "html",
@@ -211,6 +233,9 @@
             "NOMEEMPRESA",
             "ENTIDADE",
             "NOMEENTIDADE"
+          ],
+          "contrato_ref_detalhado": [
+            "CONTRATONUMDETALHADO"
           ]
         }
       }

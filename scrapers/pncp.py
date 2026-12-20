@@ -51,7 +51,8 @@ class BuscaPncp:
             if self.cancel.is_set():
                 raise Cancelado()
             try:
-                r = self.s.get(self.url_busca, params=params, timeout=self.timeout)
+                # conexão nova a cada tentativa: a busca do PNCP às vezes derruba conexões reaproveitadas
+                r = self.s.get(self.url_busca, params=params, timeout=self.timeout, headers={"Connection": "close"})
                 if r.status_code == 200 and r.text.strip():
                     return r.json()
             except (requests.RequestException, ValueError):
@@ -64,13 +65,15 @@ class BuscaPncp:
         alvo = normalizar(municipio)
         ano_min = min(anos) - 1   # inclui o ano anterior: contratos ainda vigentes
         achados: list[dict] = []
-        falhou = False
+        falhas = 0
         for pag in range(1, self.max_paginas + 1):
             d = self._get({"q": municipio, "tipos_documento": "contrato", "ordenacao": "-data",
                            "pagina": pag, "tam_pagina": 100, "ufs": self.uf})
             if d is None:
-                falhou = True
-                break
+                falhas += 1          # pula a página e segue: as próximas costumam responder
+                if falhas >= 3:
+                    break
+                continue
             itens = d.get("items") or []
             if not itens:
                 break
@@ -79,7 +82,7 @@ class BuscaPncp:
             if anos_pag and max(anos_pag) < ano_min:
                 break
         self.log(f"  PNCP: {len(achados)} contrato(s) de {municipio} publicados"
-                 + (" (busca incompleta: o PNCP não respondeu)" if falhou else "") + ".")
+                 + (f" (busca incompleta: {falhas} página(s) sem resposta do PNCP)" if falhas else "") + ".")
         return achados
 
     def localizar(self, c: Documento, itens: list[dict]) -> str:

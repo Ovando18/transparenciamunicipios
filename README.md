@@ -165,6 +165,22 @@ A aba **Diagnóstico** testa essas rotas e mostra quantos registros e quais camp
 - **Paranaíba** e **Três Lagoas** têm URL, mas não constam em nenhuma das 18 áreas de 2027. Aparecem com Área "—" e
   podem ser selecionados individualmente. 38 municípios das áreas ainda não têm URL e aparecem em vermelho.
 
+## Robustez da coleta
+
+- **Erros 500 não são repetidos:** o erro da aplicação (ex.: "Erro de Servidor no Aplicativo") é sempre o mesmo; o
+  robô só repete 429/502/503/504 e falhas de conexão (`rede.repetir_em_status`). Antes cada 500 custava ~9 s.
+- **Detecção do SCPI pela API:** se a página inicial não abrir ou não tiver as marcas do SCPI, o robô testa a API
+  Dados Abertos (`VersaoJson`) antes de desistir.
+- **Rotas alternativas:** contratos por entidade quando a listagem consolidada falhar; empenhos consolidados como
+  último recurso; mês a mês quando o ano inteiro falhar.
+- **Contratos do ano anterior ainda vigentes:** obras contratadas no ano anterior e em execução no ano pesquisado
+  entram na lista (coluna Observações: "ainda vigente em …"), e os empenhos do ano são vinculados a elas
+  (`coleta.incluir_contratos_vigentes_ano_anterior`).
+- **Vínculo pelo nº do contrato:** além do código do portal (`NUMCONTRATO`), o robô usa o `CONTRATONUMDETALHADO`
+  (ex.: `004525` = contrato 45/2025) e o nº citado no histórico, comparando com o `CONTRATONUM` do contrato.
+- **PNCP como reserva:** usado quando o município não tem portal cadastrado, quando o portal não abre e quando o
+  portal abre mas não entrega contratos. Página do PNCP que falha é pulada (até 3) em vez de encerrar a busca.
+
 ## Testes
 
 ```bash

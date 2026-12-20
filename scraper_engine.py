@@ -78,6 +78,15 @@ def _ano_int(s: str) -> int:
     return int(m.group(0)) if m else 0
 
 
+def _vigente_em(d: Documento, ano: int) -> bool:
+    """Contrato com fim de vigência no ano informado ou depois (sem data: não considera vigente)."""
+    m = re.search(r"(\d{2})/(\d{2})/(\d{4})", d.vigencia or "") or re.search(r"(\d{4})-(\d{2})-(\d{2})", d.vigencia or "")
+    if not m:
+        return False
+    a = int(m.group(3)) if len(m.group(3)) == 4 else int(m.group(1))
+    return a >= ano
+
+
 def _completar_entidades(docs: list[Documento]) -> None:
     """Empenhos da listagem trazem só o código da entidade (EMPRESA); o nome aparece no
     detalhe de alguns. Usa os que têm os dois para preencher os demais do mesmo código."""
@@ -117,12 +126,16 @@ def vincular(contratos: list[Documento], docs: list[Documento], por_fornecedor: 
         if d.contrato_ref:
             alvo = buscar(idx_num, d.contrato_ref, d) or buscar(idx_alt, d.contrato_ref, d)
             crit = "Nº do contrato informado no registro"
+        if not alvo and d.extras.get("contrato_ref_alt"):
+            alvo = buscar(idx_alt, d.extras["contrato_ref_alt"], d) or buscar(idx_num, d.extras["contrato_ref_alt"], d)
+            crit = "Nº do contrato informado no registro"
         if not alvo:
             n = normalizar(" ".join([d.extras.get("historico", ""), d.objeto]))
             for m in RE_CONTRATO_CITADO.finditer(n):
                 k = chave_numero(f"{m.group(1)}/{m.group(2)}")
-                if k in idx_num:
-                    alvo = [i for i in idx_num[k] if mesma_entidade(i, d)]
+                # o nº citado pode ser o código do portal ou o nº do contrato (SCPI: CONTRATONUM)
+                alvo = [i for i in idx_num.get(k, []) + idx_alt.get(k, []) if mesma_entidade(i, d)]
+                if alvo:
                     crit = "Nº do contrato citado no histórico"
                     break
         if alvo:
@@ -279,6 +292,27 @@ class MotorBusca:
         urls_list = {"contratos": "", "ordens_servico": "", "empenhos": ""}
         total_contratos = 0
 
+        col = self.cfg.get("coleta", {})
+        if col.get("incluir_contratos_vigentes_ano_anterior", True):
+            # obras contratadas no ano anterior continuam em execução (e recebem empenhos) no ano pesquisado
+            ano_ant = min(self.anos) - 1
+            self._status(m, f"Contratos vigentes de {ano_ant}…", perfil=perfil)
+            try:
+                docs, url = sc.coletar("contratos", ano_ant)
+            except Cancelado:
+                raise
+            except Exception as e:  # noqa: BLE001
+                docs, url = [], ""
+                log(f"  Contratos de {ano_ant} indisponíveis: {e.__class__.__name__}")
+            vig = [d for d in docs if _vigente_em(d, min(self.anos))]
+            for d in vig:
+                t = self.filtro.termos(" ".join([d.objeto or d.extras.get("linha", ""), d.extras.get("tipo_obra", "")]))
+                if t:
+                    d.extras["vigente_anterior"] = True
+                    contratos_rel.append((d, t))
+            log(f"  {ano_ant}: {len(docs)} contrato(s) lidos; {len(vig)} ainda vigente(s) em {min(self.anos)}; "
+                f"{len(contratos_rel)} de engenharia.")
+
         for ano in self.anos:
             self._status(m, f"Contratos {ano}…", perfil=perfil)
             docs, url = sc.coletar("contratos", ano)
@@ -288,7 +322,7 @@ class MotorBusca:
                 t = self.filtro.termos(" ".join([d.objeto or d.extras.get("linha", ""), d.extras.get("tipo_obra", "")]))
                 if t:
                     contratos_rel.append((d, t))
-            log(f"  {ano}: {len(docs)} contrato(s) lidos; {sum(1 for d, _ in contratos_rel if d.ano == str(ano) or not d.ano)} relevante(s) acumulado(s).")
+            log(f"  {ano}: {len(docs)} contrato(s) lidos; {sum(1 for d, _ in contratos_rel if d.ano == str(ano) or not d.ano)} de engenharia.")
 
             if self.buscar_os:
                 self._status(m, f"Ordens de Serviço {ano}…", perfil=perfil)
@@ -303,6 +337,11 @@ class MotorBusca:
                 todos_emp.extend(docs)
                 log(f"  {ano}: {len(docs)} empenho(s) lido(s).")
 
+        if total_contratos == 0 and not contratos_rel:
+            # portal abriu mas não entregou contratos (rota mudou, bloqueio...): usa o PNCP
+            log("⚠ Nenhum contrato lido no portal; buscando os contratos no PNCP.")
+            if self._somente_pncp(m, "com Portal da Transparência sem listagem de contratos legível"):
+                return
         contratos_rel = self._deduplicar(contratos_rel)
         contratos = [c for c, _ in contratos_rel]
         if todos_emp and contratos and hasattr(sc, "detalhar"):
@@ -346,6 +385,8 @@ class MotorBusca:
             oss, emps = v_os.get(i, []), v_emp.get(i, [])
             obs = []
             num = c.numero or "s/nº"
+            if c.extras.get("vigente_anterior"):
+                obs.append(f"Contrato de {c.ano} ainda vigente em {min(self.anos)} (vigência até {c.vigencia}).")
             link_pncp = pncp.localizar(c, pncp_itens) if pncp_itens else ""
             if link_pncp:
                 no_pncp += 1

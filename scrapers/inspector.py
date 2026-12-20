@@ -96,22 +96,36 @@ def _testar_rotas(url: str, cfg: dict, http: Http) -> str:
             for rota in rotas:
                 if rota.get("formato") != "json":
                     continue
+                consolidado = "MostraDadosConsolidado=True" in rota.get("caminho", "")
+                entidades = [str(e) for e in rota.get("por_empresa", [])] or [str(perfil.get("empresa_padrao", "1"))]
                 for a in (ano, ano - 1):
-                    vals = {"ano": a, "empresa": perfil.get("empresa_padrao", "1")}
-                    try:
-                        if rota.get("antes"):
-                            http.get(urljoin(raiz, rota["antes"].format(**vals)))
-                        u = urljoin(raiz, rota["caminho"].format(**vals))
-                        resp = http.get(u)
-                        dados = carregar_json(resp.text)
-                        listas = listas_de_dicts(dados) if dados is not None else []
-                        n = max((len(x) for x in listas), default=0)
-                        chaves = list(listas[0][0].keys())[:25] if listas else []
-                        L.append(f"  [{nome}/{tipo} {a}] HTTP {resp.status_code} — {n} registro(s)")
-                        if chaves:
-                            L.append(f"      campos: {chaves}")
-                    except Exception as e:  # noqa: BLE001
-                        L.append(f"  [{nome}/{tipo} {a}] falhou: {e.__class__.__name__}: {str(e)[:120]}")
+                    vazias = 0
+                    for emp in entidades:
+                        # mesmos valores-padrão do robô (ano inteiro), por entidade quando a rota pede
+                        vals = {"ano": a, "empresa": emp, "mes_ini": "01", "mes_fim": "12", "dia_fim": "31",
+                                "data_ini": f"01/01/{a}", "data_fim": f"31/12/{a}",
+                                "data_ini_iso": f"{a}-01-01", "data_fim_iso": f"{a}-12-31"}
+                        rot = f"{nome}/{tipo} {a}" + (" consolidado" if consolidado else f" ent.{emp}")
+                        try:
+                            if rota.get("antes"):
+                                http.get(urljoin(raiz, rota["antes"].format(**vals)))
+                            u = urljoin(raiz, rota["caminho"].format(**vals))
+                            resp = http.get(u)
+                            dados = carregar_json(resp.text)
+                            listas = listas_de_dicts(dados) if dados is not None else []
+                            n = max((len(x) for x in listas), default=0)
+                            chaves = list(listas[0][0].keys())[:25] if listas else []
+                            L.append(f"  [{rot}] HTTP {resp.status_code} — {n} registro(s)")
+                            if chaves:
+                                L.append(f"      campos: {chaves}")
+                            vazias = 0 if n else vazias + 1
+                        except Exception as e:  # noqa: BLE001
+                            if e.__class__.__name__ == "Cancelado":
+                                raise
+                            L.append(f"  [{rot}] falhou: {e.__class__.__name__}: {str(e)[:120]}")
+                            vazias += 1
+                        if vazias >= 2 and len(entidades) > 1:
+                            break
     return "\n".join(L)
 
 

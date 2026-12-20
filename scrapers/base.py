@@ -79,7 +79,8 @@ class Http:
             connect=int(cfg_rede.get("tentativas", 3)),
             read=int(cfg_rede.get("tentativas", 3)),
             backoff_factor=float(cfg_rede.get("backoff", 1.5)),
-            status_forcelist=(429, 500, 502, 503, 504),
+            # 500 é erro da aplicação (ex.: ASP.NET "Erro de Servidor"): repetir só desperdiça tempo
+            status_forcelist=tuple(cfg_rede.get("repetir_em_status", (429, 502, 503, 504))),
             allowed_methods=frozenset(["GET", "POST", "HEAD"]),
             raise_on_status=False,
         )
